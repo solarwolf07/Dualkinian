@@ -46,9 +46,11 @@ Read it before doing any work. Keep this file short; put detail in the plan.
   before running them.
 - Claude Code cannot test on the device. Ask the user to run builds on the
   Duo and `adb` commands and to paste the output back.
-- Base (decided in Phase 0): linkzenic/Shipwright-Android tag
-  `v9.3.1-android.2` (SoH 9.3.1), work branch `android-duo`. Remotes:
-  `linkzenic`, `upstream` (HarbourMasters), `chilhaps` (old dual-screen fork).
+- Base (decided in Phase 0): linkzenic/Shipwright-Ports (formerly
+  Shipwright-Android) tag `v9.3.1-android.2` (SoH 9.3.1), work branch
+  `android-duo`. Remotes: `origin` (solarwolf07/Shipwright-Ports fork, which
+  builds the APK), `linkzenic`, `upstream` (HarbourMasters), `chilhaps` (old
+  dual-screen fork).
 - Toolchain, as read from the base's build files: JDK 17, AGP 8.10.1,
   Gradle 8.11.1, compileSdk 31 / targetSdk 33, NDK 26.0.10792818,
   CMake 3.31.5, Build-Tools 35.0.0. No Android SDK on the dev PC: APKs are
