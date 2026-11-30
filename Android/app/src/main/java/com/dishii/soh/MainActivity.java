@@ -912,6 +912,8 @@ public class MainActivity extends SDLActivity{
     // DualScreenHudPresentation) appears or goes away. See soh/soh/Enhancements/DualScreenHUD/DualScreenHUD.cpp.
     public native void nativeSecondaryDisplaySurfaceChanged(Surface surface, int width, int height);
     public native void nativeSecondaryDisplaySurfaceDestroyed();
+    // Duo build: touch on the secondary display (MotionEvent action, x, y in surface pixels).
+    public native void nativeSecondaryDisplayTouch(int action, float x, float y);
 
     public void SetFirstPersonAimingActive(boolean active) {
         mIsAiming = active;

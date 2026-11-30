@@ -9,6 +9,7 @@
 #include "BackendTypes.h"
 #include "UIWidgets.hpp"
 #include "soh/Enhancements/speedrun/Speedrun.h"
+#include "soh/Enhancements/DualScreenHUD/DuoBottomMenu.h"
 #include "soh/OTRGlobals.h"
 #include "SohModals.h"
 
@@ -570,6 +571,10 @@ void Menu::MenuDrawItem(WidgetInfo& widget, UIWidgets::Colors menuThemeIndex) {
 }
 
 void Menu::Draw() {
+#ifdef __ANDROID__
+    // Duo build: keep controller input from reaching the game while the menu is open.
+    DuoBottomMenu_UpdateGameInputBlock(IsVisible());
+#endif
     // Runs before the other windows draw, so this also keeps them hidden during a speedrun.
     if (Speedrun_EnforceGuiLockdown(*this)) {
         return;
@@ -577,6 +582,13 @@ void Menu::Draw() {
     if (!IsVisible()) {
         return;
     }
+#ifdef __ANDROID__
+    // Duo build: draw the menu on the bottom screen when one is attached.
+    if (DuoBottomMenu_Draw([this]() { DrawElement(); })) {
+        SyncVisibilityConsoleVariable();
+        return;
+    }
+#endif
     DrawElement();
     // Sync up the IsVisible flag if it was changed by ImGui
     SyncVisibilityConsoleVariable();

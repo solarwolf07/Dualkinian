@@ -754,6 +754,15 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("DualScreenHUDMirrorTop"))
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Test option: while Dual Screen HUD is active, also draw a copy of the HUD on the main screen."));
+    AddWidget(path, "Dual Screen HUD: Background Panel", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DualScreenHUDBackground"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Draws the pause menu's item panel (from your own game files) behind the bottom-screen HUD."));
+    AddWidget(path, "Dual Screen: Settings Menu on Bottom Screen", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DualScreenMenuOnBottom"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Shows this settings menu on the secondary screen (touch or controller to navigate) instead of "
+            "over the game."));
 #endif
     AddWidget(path, "Disable Hot/Underwater Warning Text", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DisableTunicWarningText"))

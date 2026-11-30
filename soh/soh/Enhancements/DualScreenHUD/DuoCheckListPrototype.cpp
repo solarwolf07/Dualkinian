@@ -1,16 +1,19 @@
-// Duo test build: prototype checklist of Kokiri Forest randomizer checks on the bottom screen.
+// Duo test build: prototype checklist of the current area's randomizer checks on the bottom screen.
 // See DuoCheckListPrototype.h. Reads SoH's own randomizer state; writes nothing back to it.
 #include "DuoCheckListPrototype.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "soh/OTRGlobals.h"
 #include "soh/ShipInit.hpp"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/randomizer/randomizer_check_tracker.h"
+#include "soh/Enhancements/randomizer/randomizer_check_objects.h"
 #include "soh/Enhancements/randomizer/static_data.h"
 #include "soh/Enhancements/randomizer/SeedContext.h"
 #include "soh/Enhancements/randomizer/entrance.h"
@@ -28,11 +31,11 @@ Gfx* GfxPrint_Close(GfxPrint* printer);
 void GfxPrint_SetColor(GfxPrint* printer, u32 r, u32 g, u32 b, u32 a);
 void GfxPrint_SetPos(GfxPrint* printer, s32 x, s32 y);
 s32 GfxPrint_Printf(GfxPrint* printer, const char* fmt, ...);
+extern PlayState* gPlayState;
 }
 
 namespace {
 
-constexpr RandomizerCheckArea kArea = RCAREA_KOKIRI_FOREST;
 // Layout in 8x8 text cells on the 320x240 bottom-screen buffer (40 x 30). Rows 9-24 sit between the
 // hearts/buttons at the top and the rupees/minimap at the bottom.
 constexpr int kFirstRow = 9;
@@ -41,6 +44,10 @@ constexpr int kLeftCol = 1;
 constexpr int kMaxNameChars = 33;
 
 bool sDirty = true;
+// Area currently listed. Follows CheckTracker::GetCheckArea() (the scene's area); keeps the last known area
+// while the current scene has none.
+RandomizerCheckArea sArea = RCAREA_INVALID;
+std::string sAreaName;
 std::vector<RandomizerCheck> sChecks;
 std::set<RandomizerCheck> sInLogic;
 long long sLogicSearchMs = -1;
@@ -81,6 +88,12 @@ void RecalculateInLogic() {
         }
     }
 
+    if (targets.empty()) {
+        sInLogic.clear();
+        sLogicSearchMs = 0;
+        return;
+    }
+
     auto start = std::chrono::steady_clock::now();
     std::vector<RandomizerCheck> reachable = ReachabilitySearch(targets, RG_NONE, true, startingRegion, ageTime);
     sLogicSearchMs =
@@ -90,9 +103,10 @@ void RecalculateInLogic() {
 
 void RebuildCheckList() {
     sChecks.clear();
+    sAreaName = sArea == RCAREA_INVALID ? "Unknown area" : RandomizerCheckObjects::GetRCAreaName(sArea);
     for (auto& location : Rando::StaticData::GetLocationTable()) {
         RandomizerCheck rc = location.GetRandomizerCheck();
-        if (rc == RC_UNKNOWN_CHECK || rc == RC_MAX || location.GetArea() != kArea) {
+        if (rc == RC_UNKNOWN_CHECK || rc == RC_MAX || sArea == RCAREA_INVALID || location.GetArea() != sArea) {
             continue;
         }
         if (CheckTracker::IsVisibleInCheckTracker(rc)) {
@@ -104,6 +118,17 @@ void RebuildCheckList() {
 bool IsCollected(Rando::ItemLocation* loc) {
     RandomizerCheckStatus status = loc->GetCheckStatus();
     return loc->HasObtained() || status == RCSHOW_COLLECTED || status == RCSHOW_SAVED;
+}
+
+// Display order: in logic first, then not yet in logic, then skipped, then collected.
+int DisplayRank(RandomizerCheck rc, Rando::ItemLocation* loc) {
+    if (IsCollected(loc)) {
+        return 3;
+    }
+    if (loc->GetIsSkipped()) {
+        return 2;
+    }
+    return sInLogic.count(rc) ? 0 : 1;
 }
 
 void RegisterDuoCheckList() {
@@ -126,6 +151,13 @@ extern "C" void DuoCheckList_Draw(Gfx** gfxp) {
         GfxPrint_SetPos(&printer, kLeftCol, kFirstRow);
         GfxPrint_Printf(&printer, "Not a randomizer save");
     } else {
+        if (gPlayState != nullptr) {
+            RandomizerCheckArea area = CheckTracker::GetCheckArea();
+            if (area != RCAREA_INVALID && area != sArea) {
+                sArea = area;
+                sDirty = true;
+            }
+        }
         if (sDirty) {
             sDirty = false;
             RebuildCheckList();
@@ -148,14 +180,19 @@ extern "C" void DuoCheckList_Draw(Gfx** gfxp) {
         GfxPrint_SetColor(&printer, 255, 255, 255, 255);
         GfxPrint_SetPos(&printer, kLeftCol, row);
         char header[48];
-        snprintf(header, sizeof(header), "KOKIRI FOREST %d/%d  in logic:", got, (int)sChecks.size());
+        snprintf(header, sizeof(header), "%.22s %d/%d  logic:", sAreaName.c_str(), got, (int)sChecks.size());
         GfxPrint_Printf(&printer, "%s", header);
         GfxPrint_SetColor(&printer, 255, 230, 0, 255);
         GfxPrint_Printf(&printer, " %d", inLogic);
         row++;
 
+        std::vector<RandomizerCheck> ordered = sChecks;
+        std::stable_sort(ordered.begin(), ordered.end(), [&ctx](RandomizerCheck a, RandomizerCheck b) {
+            return DisplayRank(a, ctx->GetItemLocation(a)) < DisplayRank(b, ctx->GetItemLocation(b));
+        });
+
         int shown = 0;
-        for (RandomizerCheck rc : sChecks) {
+        for (RandomizerCheck rc : ordered) {
             if (shown == kMaxCheckRows) {
                 break;
             }

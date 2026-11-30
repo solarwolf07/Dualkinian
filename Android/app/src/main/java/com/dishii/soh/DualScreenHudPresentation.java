@@ -5,6 +5,7 @@ import android.content.Context;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Display;
+import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.ViewGroup;
@@ -46,8 +47,23 @@ public class DualScreenHudPresentation extends Presentation {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // Duo build: never take input focus from the game's activity (controller key events go to the
+        // focused window). Touches on this screen are still delivered to the view below.
+        if (getWindow() != null) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        }
+
         SurfaceView surfaceView = new SurfaceView(getContext());
         surfaceView.getHolder().addCallback(surfaceCallback);
+        // Duo build: forward touches to native code, which uses them for the bottom-screen settings menu.
+        surfaceView.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP ||
+                    action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_CANCEL) {
+                activity.nativeSecondaryDisplayTouch(action, event.getX(), event.getY());
+            }
+            return true;
+        });
         setContentView(surfaceView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
     }

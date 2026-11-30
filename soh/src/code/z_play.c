@@ -14,7 +14,6 @@
 #include "soh/SaveManager.h"
 #include "soh/framebuffer_effects.h"
 #include "soh/Enhancements/DualScreenHUD/DualScreenHUD.h"
-#include "soh/Enhancements/DualScreenHUD/DuoCheckListPrototype.h"
 
 #include <time.h>
 #include <assert.h>
@@ -1300,6 +1299,12 @@ void Play_DrawOverlayElements(PlayState* play) {
             s32 hudFrameBuffer = DualScreenHUD_GetFrameBufferId();
 
             OPEN_DISPS(play->state.gfxCtx);
+            // Duo build: bottom-screen background (pause-menu panel) in its own buffer, composited under the
+            // HUD only on the secondary screen.
+            if (DualScreenHUD_ShouldDrawBackground()) {
+                gsSPSetFB(OVERLAY_DISP++, DualScreenHUD_GetBackgroundFrameBufferId());
+                DualScreenHUD_DrawBackground(&OVERLAY_DISP);
+            }
             gsSPSetFB(OVERLAY_DISP++, hudFrameBuffer);
             gDPPipeSync(OVERLAY_DISP++);
             gDPSetCycleType(OVERLAY_DISP++, G_CYC_FILL);
@@ -1325,9 +1330,9 @@ void Play_DrawOverlayElements(PlayState* play) {
             if (DualScreenHUD_ShouldMirrorOnMainScreen()) {
                 DualScreenHUD_DrawHudOnMainScreen(&OVERLAY_DISP, hudFrameBuffer);
             }
-            // Duo test build: Kokiri Forest checklist prototype, bottom screen only.
+            // Duo test build: current-area checklist prototype, bottom screen only.
             gsSPSetFB(OVERLAY_DISP++, hudFrameBuffer);
-            DuoCheckList_Draw(&OVERLAY_DISP);
+            DualScreenHUD_DrawBottomScreenExtras(&OVERLAY_DISP);
             gsSPResetFB(OVERLAY_DISP++);
             CLOSE_DISPS(play->state.gfxCtx);
         } else {
