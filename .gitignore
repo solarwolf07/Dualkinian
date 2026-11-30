@@ -461,3 +461,8 @@ soh/properties.h
 /clang-format
 /clang-format.exe
 *.o2r
+
+# Signing keys: never commit (stored as GitHub secrets instead)
+*.jks
+*.keystore
+*.jks.base64
