@@ -48,7 +48,7 @@ Read it before doing any work. Keep this file short; put detail in the plan.
   Duo and `adb` commands and to paste the output back.
 - Base (decided in Phase 0): linkzenic/Shipwright-Ports (formerly
   Shipwright-Android) tag `v9.3.1-android.2` (SoH 9.3.1), work branch
-  `android-duo`. Remotes: `origin` (solarwolf07/Shipwright-Ports fork, which
+  `android-duo`. Remotes: `origin` (solarwolf07/Dualkinian, a fork of it, which
   builds the APK), `linkzenic`, `upstream` (HarbourMasters), `chilhaps` (old
   dual-screen fork).
 - Toolchain, as read from the base's build files: JDK 17, AGP 8.10.1,
