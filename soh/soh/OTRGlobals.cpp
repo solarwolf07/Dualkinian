@@ -28,6 +28,7 @@ static int sAimingGraceFrames = 0;
 #include <soh/GameVersions.h>
 
 #include "Enhancements/gameconsole.h"
+#include "Enhancements/DualScreenHUD/DualScreenHUD.h"
 #ifdef _WIN32
 #include <Windows.h>
 #else
@@ -1878,6 +1879,9 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
             (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate((float)time / denom);
         intp->mInterpolationT = (float)time / denom;
         wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
+        // Present the (possibly redirected) HUD framebuffer onto a secondary display, if one is attached
+        // and the Dual Screen HUD enhancement is active. No-op otherwise.
+        DualScreenHUD_PresentFrame();
         intp->mInterpolationIndex++;
     }
     ImGui::PopStyleColor();

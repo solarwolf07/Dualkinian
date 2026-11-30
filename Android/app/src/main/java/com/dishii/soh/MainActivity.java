@@ -53,6 +53,7 @@ import java.util.concurrent.Executors;
 import android.app.AlertDialog;
 
 import android.view.InputDevice;
+import android.view.Surface;
 import android.os.Vibrator;
 import android.os.VibrationEffect;
 
@@ -81,6 +82,7 @@ public class MainActivity extends SDLActivity{
     private static final String SUPPORT_FILES_VERSION = "soh-9.3.1-torch-support-2";
     private AlertDialog dataRootMigrationDialog;
     private AlertDialog setupProgressDialog;
+    private DualScreenManager dualScreenManager;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -108,7 +110,26 @@ public class MainActivity extends SDLActivity{
         setupControllerOverlay();
         attachController();
 
+        dualScreenManager = new DualScreenManager(this);
+
         Log.i("SoH", "onCreate complete");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (dualScreenManager != null) {
+            dualScreenManager.start();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (dualScreenManager != null) {
+            dualScreenManager.stop();
+            dualScreenManager = null;
+        }
+        super.onDestroy();
     }
 
     public static void waitForSetupFromNative() {
@@ -886,12 +907,22 @@ public class MainActivity extends SDLActivity{
     // Injects a directional menu nav key: dir 0=up 1=down 2=left 3=right.
     public native void nativeMenuNavKey(int dir, boolean pressed);
 
+    // Dual Screen HUD: tell native code when the secondary display's Surface (hosted by
+    // DualScreenHudPresentation) appears or goes away. See soh/soh/Enhancements/DualScreenHUD/DualScreenHUD.cpp.
+    public native void nativeSecondaryDisplaySurfaceChanged(Surface surface, int width, int height);
+    public native void nativeSecondaryDisplaySurfaceDestroyed();
+
     public void SetFirstPersonAimingActive(boolean active) {
         mIsAiming = active;
     }
 
     @Override
     protected void onPause() {
+        // Dismiss the secondary display presentation right away (e.g. Home pressed); it is not tied
+        // to the activity's window and would otherwise keep showing a stale frame.
+        if (dualScreenManager != null) {
+            dualScreenManager.stop();
+        }
         super.onPause();
         setItemButtonHeld(false);
         mIsAiming = false;
