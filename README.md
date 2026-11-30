@@ -1,4 +1,4 @@
-#Dualkinian - a Ship of Harkinian port for dual-screen Android handhelds!
+## Dualkinian - a Ship of Harkinian port for dual-screen Android handhelds!
 
 This project is written nearly entirely by Claude.
 
