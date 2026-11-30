@@ -750,6 +750,10 @@ void SohMenu::AddMenuEnhancements() {
             "On dual-screen Android devices (e.g. Retroid Pocket Duo), draws the core HUD (hearts, magic, "
             "rupees, minimap, action buttons) on the secondary screen instead of over the game. Has no "
             "effect if no secondary display is attached."));
+    AddWidget(path, "Dual Screen HUD: Also Show on Top Screen", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DualScreenHUDMirrorTop"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Test option: while Dual Screen HUD is active, also draw a copy of the HUD on the main screen."));
 #endif
     AddWidget(path, "Disable Hot/Underwater Warning Text", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DisableTunicWarningText"))

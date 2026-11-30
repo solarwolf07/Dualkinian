@@ -31,6 +31,15 @@ void DualScreenHUD_PresentFrame(void);
 void DualScreenHUD_BeginHudPass(void);
 void DualScreenHUD_EndHudPass(void);
 
+// Duo test build: whether to also draw a copy of the HUD on the main screen ("Also Show on Top Screen").
+uint8_t DualScreenHUD_ShouldMirrorOnMainScreen(void);
+
+#ifndef __cplusplus
+// Draws the HUD framebuffer's contents onto the current (main) framebuffer, in the centred 4:3 area,
+// keeping its transparency. Call after gsSPResetFB. Defined in DualScreenHUDDraw.c.
+void DualScreenHUD_DrawHudOnMainScreen(Gfx** gfxp, s32 hudFrameBuffer);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

@@ -14,6 +14,7 @@
 #include "soh/SaveManager.h"
 #include "soh/framebuffer_effects.h"
 #include "soh/Enhancements/DualScreenHUD/DualScreenHUD.h"
+#include "soh/Enhancements/DualScreenHUD/DuoCheckListPrototype.h"
 
 #include <time.h>
 #include <assert.h>
@@ -1319,6 +1320,14 @@ void Play_DrawOverlayElements(PlayState* play) {
             DualScreenHUD_EndHudPass();
 
             OPEN_DISPS(play->state.gfxCtx);
+            gsSPResetFB(OVERLAY_DISP++);
+            // Duo test build: also show a copy of the HUD on the main screen (Interface_Draw runs only once).
+            if (DualScreenHUD_ShouldMirrorOnMainScreen()) {
+                DualScreenHUD_DrawHudOnMainScreen(&OVERLAY_DISP, hudFrameBuffer);
+            }
+            // Duo test build: Kokiri Forest checklist prototype, bottom screen only.
+            gsSPSetFB(OVERLAY_DISP++, hudFrameBuffer);
+            DuoCheckList_Draw(&OVERLAY_DISP);
             gsSPResetFB(OVERLAY_DISP++);
             CLOSE_DISPS(play->state.gfxCtx);
         } else {

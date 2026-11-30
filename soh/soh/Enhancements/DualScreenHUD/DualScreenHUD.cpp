@@ -42,10 +42,17 @@ static int32_t sHudFrameBufferId = -1;
 
 int32_t DualScreenHUD_GetFrameBufferId(void) {
     if (sHudFrameBufferId == -1) {
+        // forceFixedAspect: map the 320x240 native space onto the whole buffer with no widescreen adjustment
+        // (current libultraship's option for HUD-style off-screen buffers), so the 4:3 letterboxed present
+        // below shows the HUD with correct proportions.
         sHudFrameBufferId = gfx_create_framebuffer(DUAL_SCREEN_HUD_WIDTH, DUAL_SCREEN_HUD_HEIGHT,
-                                                    DUAL_SCREEN_HUD_WIDTH, DUAL_SCREEN_HUD_HEIGHT, true);
+                                                    DUAL_SCREEN_HUD_WIDTH, DUAL_SCREEN_HUD_HEIGHT, true, true);
     }
     return sHudFrameBufferId;
+}
+
+uint8_t DualScreenHUD_ShouldMirrorOnMainScreen(void) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("DualScreenHUDMirrorTop"), 1) != 0;
 }
 
 static float sSavedGfxAspectRatio = 0.0f;
