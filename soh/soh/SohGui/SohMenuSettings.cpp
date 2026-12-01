@@ -645,6 +645,47 @@ void SohMenu::AddMenuSettings() {
     SetAndroidTouchLeftStickFloating(
         CVarGetInteger(CVAR_SETTING("TouchControls.FloatingLeftStick"), 1) != 0);
     SetAndroidTouchControlsDisabled(CVarGetInteger(CVAR_SETTING("TouchControls.Disabled"), 0) != 0);
+
+    // Duo build: every dual-screen option in one place.
+    path.sidebarName = "Dual Screen";
+    path.column = SECTION_COLUMN_1;
+    AddSidebarEntry("Settings", path.sidebarName, 1);
+    AddWidget(path, "Bottom Screen", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Use Bottom Screen", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DualScreenHUD"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "On dual-screen devices (e.g. Retroid Pocket Duo), shows the minimap, touch buttons, randomizer "
+            "checklist, Quest Status and run stats on the second screen. Swap pages with the buttons on its "
+            "left and right edges. Has no effect if no second screen is attached."));
+    AddWidget(path, "Minimap on Bottom Screen", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DuoMinimapOnBottom"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Moves the minimap from the main screen to the bottom screen's map page."));
+    AddWidget(path, "Settings Menu", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Settings Menu on Bottom Screen", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DualScreenMenuOnBottom"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Shows this settings menu on the bottom screen (touch or controller to navigate) instead of over "
+            "the game."));
+    AddWidget(path, "Swap A/B in Menu", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DualScreenMenuSwapAB"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Swaps the select (A) and back (B) buttons in the bottom-screen menu."));
+    AddWidget(path, "Randomizer Checklist", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Use Game Font", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DuoChecklistGameFont"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Draws the checklist with the game's own text font. Turn off for the plain debug font."));
+    AddWidget(path, "Only Show In-Logic Checks", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DuoChecklistLogicOnly"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Hides checks that are collected, skipped or not yet reachable."));
 #endif
 
     // Input Viewer

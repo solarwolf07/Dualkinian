@@ -743,36 +743,6 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("MinimalUI"))
         .Options(CheckboxOptions().Tooltip("Hides most of the UI when not needed.\n"
                                            "NOTE: Doesn't activate until scene transition."));
-#ifdef __ANDROID__
-    AddWidget(path, "Dual Screen HUD", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DualScreenHUD"))
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "On dual-screen Android devices (e.g. Retroid Pocket Duo), draws the core HUD (hearts, magic, "
-            "rupees, minimap, action buttons) on the secondary screen instead of over the game. Has no "
-            "effect if no secondary display is attached."));
-    AddWidget(path, "Dual Screen HUD: Also Show on Top Screen", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DualScreenHUDMirrorTop"))
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Test option: while Dual Screen HUD is active, also draw a copy of the HUD on the main screen."));
-    AddWidget(path, "Dual Screen HUD: Background Panel", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DualScreenHUDBackground"))
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Draws the pause menu's item panel (from your own game files) behind the bottom-screen HUD."));
-    AddWidget(path, "Dual Screen: Settings Menu on Bottom Screen", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DualScreenMenuOnBottom"))
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Shows this settings menu on the secondary screen (touch or controller to navigate) instead of "
-            "over the game."));
-    AddWidget(path, "Dual Screen Menu: Swap A/B", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DualScreenMenuSwapAB"))
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Swaps the select (A) and back (B) buttons in the bottom-screen menu."));
-    AddWidget(path, "Dual Screen Checklist: Use Game Font", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DuoChecklistGameFont"))
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Draws the bottom-screen checklist with the game's own text font (from your game files). Turn off "
-            "for the smaller, plainer debug font, which fits more rows."));
-#endif
     AddWidget(path, "Disable Hot/Underwater Warning Text", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DisableTunicWarningText"))
         .Options(CheckboxOptions().Tooltip("Disables warning text when you don't have the Goron/Zora Tunic on "

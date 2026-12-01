@@ -2,74 +2,61 @@
 #define DUAL_SCREEN_HUD_H
 
 #include <stdint.h>
+#include <libultraship/libultra.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 // Returns true when a secondary (physically separate) display is attached and the user has the
-// "Dual Screen HUD" enhancement enabled. When false, callers must not redirect any drawing and
+// "Dual Screen: Bottom Screen" option enabled. When false, callers must not redirect any drawing and
 // behavior must be identical to a single-screen device.
 uint8_t DualScreenHUD_IsActive(void);
 
-// Lazily creates (on first use) and returns the id of the offscreen framebuffer that the core HUD
-// (hearts, magic, rupees, minimap, action buttons) should be redirected into via gsSPSetFB/gsSPResetFB
-// while DualScreenHUD_IsActive() is true. Returns -1 if the framebuffer could not be created.
+// Lazily creates (on first use) and returns the id of the offscreen framebuffer the bottom-screen pages are
+// drawn into via gsSPSetFB/gsSPResetFB while DualScreenHUD_IsActive() is true. Returns -1 on failure.
 int32_t DualScreenHUD_GetFrameBufferId(void);
 
-// Presents the current contents of the HUD framebuffer onto the secondary display, if one is attached.
+// Presents the current contents of the bottom-screen framebuffer onto the secondary display, if one is attached.
 // Must be called once per rendered frame, after the main frame has finished drawing (so the HUD
 // framebuffer's texture is up to date) and while the main render context is current. No-op on
 // non-Android platforms and when no secondary display is attached.
 void DualScreenHUD_PresentFrame(void);
 
-// Must be called immediately before/after redirecting OVERLAY_DISP into the HUD framebuffer (i.e.
-// around the Interface_Draw call). HUD element positions are computed from the renderer's current
-// aspect ratio so they stay anchored to the true edges of whatever they're drawn into; without this,
-// they'd be positioned for the main (often widescreen) display while actually being drawn into the
-// HUD framebuffer's fixed 4:3 space, spreading them out far wider than that buffer actually is.
+// Must be called immediately before/after drawing into the bottom-screen framebuffer. Element positions
+// are computed from the renderer's current aspect ratio; this switches it to the buffer's fixed 4:3 for the
+// duration, so positions computed with OTRGetRectDimensionFrom*Edge stay inside that buffer.
 void DualScreenHUD_BeginHudPass(void);
 void DualScreenHUD_EndHudPass(void);
-
-// Duo test build: whether to also draw a copy of the HUD on the main screen ("Also Show on Top Screen").
-uint8_t DualScreenHUD_ShouldMirrorOnMainScreen(void);
-
-// Duo build: framebuffer holding the bottom-screen background (pause-menu panel). It is drawn under the
-// HUD only on the secondary screen, so it never appears in the top-screen HUD copy.
-int32_t DualScreenHUD_GetBackgroundFrameBufferId(void);
-uint8_t DualScreenHUD_ShouldDrawBackground(void);
-
-// Duo build: which page the bottom screen shows. Tapping the bottom screen (menu closed) switches it.
-#define DUO_PAGE_CHECKLIST 0
-#define DUO_PAGE_QUEST 1
-uint8_t DualScreenHUD_GetBottomPage(void);
 
 // Duo build: size in pixels of the secondary display's surface. Returns 0 if none is attached.
 uint8_t DualScreenHUD_GetSecondarySize(int32_t* width, int32_t* height);
 
 // Duo build: present this GL texture (the settings menu, see DuoBottomMenu.cpp) full screen on the
-// secondary display for the current frame instead of the HUD. Call on the render thread.
+// secondary display for the current frame instead of the bottom-screen pages. Call on the render thread.
 void DualScreenHUD_ShowMenuTextureThisFrame(uint32_t glTexture);
 
-#ifndef __cplusplus
-// Draws the HUD framebuffer's contents onto the current (main) framebuffer, in the centred 4:3 area,
-// keeping its transparency. Call after gsSPResetFB. Defined in DualScreenHUDDraw.c.
-void DualScreenHUD_DrawHudOnMainScreen(Gfx** gfxp, s32 hudFrameBuffer);
+// Duo build: true when the minimap is shown on the bottom screen (and so skipped in Interface_Draw).
+uint8_t DualScreenHUD_MinimapOnBottom(void);
 
-// Draws the bottom-screen background for the current page (game textures from the player's own archive)
-// stretched over the whole 320x240 buffer currently bound: the "Select Item" panel behind the checklist, or
-// the "Quest Status" panel with the quest items the player owns. Defined in DualScreenHUDDraw.c.
-void DualScreenHUD_DrawBackground(Gfx** gfxp);
+struct PlayState;
 
+// Duo build: draws the bottom screen (current page, page-swap buttons) into the bottom-screen framebuffer
+// currently bound, and handles bottom-screen touch. Defined in DuoBottomScreen.cpp.
+void DuoBottomScreen_Draw(struct PlayState* play, Gfx** gfxp);
+
+// Drawing helpers in DualScreenHUDDraw.c (native 320x240 coordinates of the buffer currently bound).
+// Translucent (or, with alpha 255, solid) rectangle in the given colour.
+void DualScreenHUD_DrawRect(Gfx** gfxp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t r, uint8_t g,
+                            uint8_t b, uint8_t a);
+// The pause screen's "Quest Status" panel (game textures), stretched over the whole buffer.
+void DualScreenHUD_DrawQuestPanel(Gfx** gfxp);
 // Quest Status page contents (medallions, stones, songs, ...), drawn over the quest panel. DuoQuestPage.c.
 void DuoQuestPage_Draw(Gfx** gfxp);
-
-// Draws a translucent dark rectangle (native 320x240 coordinates) for text readability.
-void DualScreenHUD_DrawDarkPanel(Gfx** gfxp, s32 x0, s32 y0, s32 x1, s32 y1, u8 alpha);
-
-// Bottom-screen-only extras drawn into the HUD buffer after the top-screen copy: the checklist and its backing.
-void DualScreenHUD_DrawBottomScreenExtras(Gfx** gfxp);
-#endif
+// Draws the loaded-by-path texture `tex` (format/size given) stretched into [x0,x1)x[y0,y1), tinted by
+// `r,g,b,a` (colour = texel * tint, alpha = texel alpha * a). fmt/siz are G_IM_FMT_* / G_IM_SIZ_*.
+void DualScreenHUD_DrawTexture(Gfx** gfxp, const void* tex, int32_t fmt, int32_t siz, int32_t texW, int32_t texH,
+                               float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 
 #ifdef __cplusplus
 }

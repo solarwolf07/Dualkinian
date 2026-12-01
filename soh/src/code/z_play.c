@@ -1291,44 +1291,23 @@ void Play_DrawOverlayElements(PlayState* play) {
     }
 
     if (gSaveContext.gameMode == GAMEMODE_NORMAL) {
-        // SOH [Port] Dual Screen HUD: on dual-screen Android devices, redirect the core HUD (hearts,
-        // magic, rupees, minimap, action buttons) into an offscreen framebuffer instead of the main
-        // framebuffer, so it can be presented on the secondary display instead. Single-screen devices
-        // are unaffected (DualScreenHUD_IsActive() is always false for them).
+        // Duo build: the HUD draws normally on the main (top) screen. On dual-screen Android devices the
+        // bottom screen's pages (minimap, touch buttons, checklist, ...) are then drawn into their own
+        // off-screen buffer, which DualScreenHUD_PresentFrame shows on the secondary display. Single-screen
+        // devices are unaffected (DualScreenHUD_IsActive() is always false for them).
+        Interface_Draw(play);
         if (DualScreenHUD_IsActive()) {
-            s32 hudFrameBuffer = DualScreenHUD_GetFrameBufferId();
-
-            OPEN_DISPS(play->state.gfxCtx);
-            // Duo build: bottom-screen background (pause-menu panel) in its own buffer, composited under the
-            // HUD only on the secondary screen.
-            if (DualScreenHUD_ShouldDrawBackground()) {
-                gsSPSetFB(OVERLAY_DISP++, DualScreenHUD_GetBackgroundFrameBufferId());
-                DualScreenHUD_DrawBackground(&OVERLAY_DISP);
+            s32 bottomFrameBuffer = DualScreenHUD_GetFrameBufferId();
+            if (bottomFrameBuffer >= 0) {
+                OPEN_DISPS(play->state.gfxCtx);
+                gsSPSetFB(OVERLAY_DISP++, bottomFrameBuffer);
+                // Positions in this buffer use its own 4:3 space, not the main screen's aspect ratio.
+                DualScreenHUD_BeginHudPass();
+                DuoBottomScreen_Draw(play, &OVERLAY_DISP);
+                DualScreenHUD_EndHudPass();
+                gsSPResetFB(OVERLAY_DISP++);
+                CLOSE_DISPS(play->state.gfxCtx);
             }
-            // Duo build: no fill-rectangle clear here. The renderer writes alpha 1.0 for fills, which made the
-            // whole buffer opaque black; DualScreenHUD_PresentFrame clears it to transparent after each frame.
-            gsSPSetFB(OVERLAY_DISP++, hudFrameBuffer);
-            CLOSE_DISPS(play->state.gfxCtx);
-
-            // HUD element positions are anchored using the renderer's current aspect ratio, which
-            // reflects the (widescreen) main display; override it to this buffer's 4:3 for this draw.
-            DualScreenHUD_BeginHudPass();
-            Interface_Draw(play);
-            DualScreenHUD_EndHudPass();
-
-            OPEN_DISPS(play->state.gfxCtx);
-            gsSPResetFB(OVERLAY_DISP++);
-            // Duo test build: also show a copy of the HUD on the main screen (Interface_Draw runs only once).
-            if (DualScreenHUD_ShouldMirrorOnMainScreen()) {
-                DualScreenHUD_DrawHudOnMainScreen(&OVERLAY_DISP, hudFrameBuffer);
-            }
-            // Duo test build: current-area checklist prototype, bottom screen only.
-            gsSPSetFB(OVERLAY_DISP++, hudFrameBuffer);
-            DualScreenHUD_DrawBottomScreenExtras(&OVERLAY_DISP);
-            gsSPResetFB(OVERLAY_DISP++);
-            CLOSE_DISPS(play->state.gfxCtx);
-        } else {
-            Interface_Draw(play);
         }
     }
 

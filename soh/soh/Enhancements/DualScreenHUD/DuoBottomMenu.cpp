@@ -39,12 +39,9 @@ constexpr int32_t kGameInputBlockId = 0xD0A1; // arbitrary id, unique to this fe
 constexpr float kTapSlopPixels = 24.0f;       // finger movement beyond this turns a tap into a scroll
 constexpr long long kLongPressMs = 350;       // holding still this long turns a touch into a mouse drag
 
-// Touch events from the bottom screen's SurfaceView (Android UI thread), consumed on the game thread.
-struct TouchEvent {
-    int action; // MotionEvent.ACTION_DOWN = 0, UP = 1, MOVE = 2, CANCEL = 3
-    float x;
-    float y;
-};
+// Touch events from the bottom screen's SurfaceView (Android UI thread), consumed on the game thread by the
+// menu (while it is shown on the bottom screen) or by the bottom-screen pages (DuoBottomScreen.cpp).
+using TouchEvent = DuoTouchEvent;
 std::mutex sTouchMutex;
 std::vector<TouchEvent> sTouchQueue;
 
@@ -68,6 +65,9 @@ uint32_t sFrame = 0;              // counts UpdateGameInputBlock calls (one per 
 uint32_t sLastMenuFrame = 0;      // last frame the bottom menu was drawn
 bool sPrevL = false, sPrevR = false, sPrevZL = false, sPrevZR = false, sPrevB = false;
 bool sBPressedWhileIdle = false;
+bool sMenuOnBottom = false;       // the menu is shown on the bottom screen this frame (it owns touch)
+uint32_t sPagesTookTouchFrame = 0; // last frame the bottom-screen pages took touch events
+bool sRequestNavInit = false;     // put controller focus on the first option at the next menu frame
 
 std::vector<TouchEvent> TakeTouchEvents() {
     std::vector<TouchEvent> events;
@@ -270,6 +270,7 @@ void FeedGamepad(ImGuiIO& io, const DuoBottomMenuHooks& hooks, bool& closeReques
     // First frame after the menu (re)appears: take the current state as the baseline, so buttons still
     // held from before don't count as new presses.
     if (sLastMenuFrame + 1 != sFrame) {
+        sRequestNavInit = true;
         sPrevL = l;
         sPrevR = r;
         sPrevZL = zl;
@@ -283,6 +284,7 @@ void FeedGamepad(ImGuiIO& io, const DuoBottomMenuHooks& hooks, bool& closeReques
     int sidebarStep = (zl && !sPrevZL ? -1 : 0) + (zr && !sPrevZR ? 1 : 0);
     if ((headerStep != 0 || sidebarStep != 0) && hooks.step) {
         hooks.step(headerStep, sidebarStep);
+        sRequestNavInit = true;
     }
 
     // B: ImGui's "back" (leaves a widget being edited). Releasing B also closes the menu if it was pressed
@@ -317,29 +319,6 @@ void FeedGamepad(ImGuiIO& io, const DuoBottomMenuHooks& hooks, bool& closeReques
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickRight, stick(leftX) > 0.0f, stick(leftX));
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, stick(-leftY) > 0.0f, stick(-leftY));
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, stick(leftY) > 0.0f, stick(leftY));
-}
-
-// Taps on the bottom screen while the menu isn't shown there switch the bottom-screen page.
-void HandlePageTaps() {
-    for (const TouchEvent& ev : TakeTouchEvents()) {
-        if (ev.action == 0) {
-            sTouchMode = TouchMode::Pending;
-            sStartX = ev.x;
-            sStartY = ev.y;
-        } else if (ev.action == 2) {
-            if (sTouchMode == TouchMode::Pending &&
-                (std::fabs(ev.x - sStartX) > kTapSlopPixels || std::fabs(ev.y - sStartY) > kTapSlopPixels)) {
-                sTouchMode = TouchMode::None;
-            }
-        } else {
-            if (ev.action == 1 && sTouchMode == TouchMode::Pending) {
-                int page = CVarGetInteger(CVAR_ENHANCEMENT("DuoBottomPage"), 0);
-                CVarSetInteger(CVAR_ENHANCEMENT("DuoBottomPage"), page == 0 ? 1 : 0);
-                CVarSave();
-            }
-            sTouchMode = TouchMode::None;
-        }
-    }
 }
 
 // Bigger menu text by default on the Duo: SoH's own "Menu Scale" setting otherwise defaults to 1.0x on
@@ -403,6 +382,7 @@ bool DuoBottomMenu_Draw(const DuoBottomMenuHooks& hooks) {
     io.DeltaTime = deltaTime;
     io.FontGlobalScale = fontScale;
     ImGui::GetStyle() = mainStyle;
+    ImGui::GetStyle().ScrollbarSize = 0.0f; // touch scrolls by dragging; no scroll bars on the bottom screen
     bool closeRequested = false;
     FeedGamepad(io, hooks, closeRequested);
     FeedTouch(io);
@@ -410,6 +390,16 @@ bool DuoBottomMenu_Draw(const DuoBottomMenuHooks& hooks) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui::NewFrame();
     ApplyTouchScroll();
+    if (sRequestNavInit) {
+        // Restart controller navigation so the next press lands on the settings column's first option
+        // (Menu.cpp marks it with SetItemDefaultFocus) instead of the sidebar.
+        ImGuiWindow* menuWindow = ImGui::FindWindowByName("Main Menu");
+        if (menuWindow != nullptr) {
+            ImGui::FocusWindow(menuWindow);
+            ImGui::NavInitWindow(menuWindow, true);
+        }
+        sRequestNavInit = false;
+    }
     hooks.draw();
     ImGui::Render();
 
@@ -452,8 +442,11 @@ void DuoBottomMenu_UpdateGameInputBlock(bool menuVisible) {
     int32_t height = 0;
     const bool menuOnBottom = menuVisible && CVarGetInteger(CVAR_ENHANCEMENT("DualScreenMenuOnBottom"), 1) != 0 &&
                               DualScreenHUD_GetSecondarySize(&width, &height);
-    if (!menuOnBottom) {
-        HandlePageTaps(); // also keeps old touches from being replayed when the menu opens
+    sMenuOnBottom = menuOnBottom;
+    // Nobody else is reading touch (no gameplay on screen, e.g. title screen): drop it so old touches
+    // aren't replayed later.
+    if (!menuOnBottom && sFrame - sPagesTookTouchFrame > 2) {
+        TakeTouchEvents();
     }
 
     static bool sBlocked = false;
@@ -470,6 +463,22 @@ void DuoBottomMenu_UpdateGameInputBlock(bool menuVisible) {
         controlDeck->UnblockGameInput(kGameInputBlockId);
     }
     sBlocked = menuVisible;
+}
+
+std::vector<DuoTouchEvent> DuoTouch_TakeEventsForPages() {
+    sPagesTookTouchFrame = sFrame;
+    if (sMenuOnBottom) {
+        return {};
+    }
+    return TakeTouchEvents();
+}
+
+bool DuoBottomMenu_IsOnBottom() {
+    return sMenuOnBottom;
+}
+
+bool DuoBottomMenu_WantsDefaultFocus() {
+    return true;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_nativeSecondaryDisplayTouch(JNIEnv* env,
@@ -489,6 +498,18 @@ bool DuoBottomMenu_Draw(const DuoBottomMenuHooks& hooks) {
 }
 
 void DuoBottomMenu_UpdateGameInputBlock(bool menuVisible) {
+}
+
+std::vector<DuoTouchEvent> DuoTouch_TakeEventsForPages() {
+    return {};
+}
+
+bool DuoBottomMenu_IsOnBottom() {
+    return false;
+}
+
+bool DuoBottomMenu_WantsDefaultFocus() {
+    return false;
 }
 
 #endif

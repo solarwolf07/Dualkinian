@@ -14,9 +14,9 @@
 //      DualScreenHUD_PresentFrame() blits that offscreen framebuffer's texture onto the secondary
 //      display's Surface using a small shared-context EGL surface.
 //
-// Duo build additions: a background framebuffer drawn under the HUD on the secondary screen, an alpha
-// channel for the HUD framebuffer (libultraship creates GL_RGB8 buffers) so the HUD can be composited,
-// and presenting the settings menu texture (DuoBottomMenu.cpp) instead of the HUD while it is open.
+// Duo build (0.4.0): the game's HUD is drawn normally on the main screen again. The off-screen buffer now
+// holds only the bottom-screen pages (DuoBottomScreen.cpp), and the settings menu texture
+// (DuoBottomMenu.cpp) is presented instead of it while the menu is open.
 #include "DualScreenHUD.h"
 
 // Ported to SoH 9.3.1 / current libultraship from chilhaps/Shipwright-Android-Dual-Screen: the Fast3D
@@ -43,7 +43,6 @@ static std::shared_ptr<Fast::Interpreter> DualScreenHUD_GetInterpreter() {
 }
 
 static int32_t sHudFrameBufferId = -1;
-static int32_t sBackgroundFrameBufferId = -1;
 
 // forceFixedAspect: map the 320x240 native space onto the whole buffer with no widescreen adjustment
 // (current libultraship's option for HUD-style off-screen buffers), so the 4:3 letterboxed present
@@ -60,29 +59,8 @@ int32_t DualScreenHUD_GetFrameBufferId(void) {
     return sHudFrameBufferId;
 }
 
-int32_t DualScreenHUD_GetBackgroundFrameBufferId(void) {
-    if (sBackgroundFrameBufferId == -1) {
-        sBackgroundFrameBufferId = CreateHudSizedFrameBuffer();
-    }
-    return sBackgroundFrameBufferId;
-}
-
-uint8_t DualScreenHUD_ShouldMirrorOnMainScreen(void) {
-    return CVarGetInteger(CVAR_ENHANCEMENT("DualScreenHUDMirrorTop"), 1) != 0;
-}
-
-uint8_t DualScreenHUD_ShouldDrawBackground(void) {
-    return CVarGetInteger(CVAR_ENHANCEMENT("DualScreenHUDBackground"), 1) != 0;
-}
-
-uint8_t DualScreenHUD_GetBottomPage(void) {
-    // The Quest Status page is drawn in the background buffer, so it needs the background turned on.
-    if (!DualScreenHUD_ShouldDrawBackground()) {
-        return DUO_PAGE_CHECKLIST;
-    }
-    return CVarGetInteger(CVAR_ENHANCEMENT("DuoBottomPage"), DUO_PAGE_CHECKLIST) == DUO_PAGE_QUEST
-               ? DUO_PAGE_QUEST
-               : DUO_PAGE_CHECKLIST;
+uint8_t DualScreenHUD_MinimapOnBottom(void) {
+    return DualScreenHUD_IsActive() && CVarGetInteger(CVAR_ENHANCEMENT("DuoMinimapOnBottom"), 1) != 0;
 }
 
 static float sSavedGfxAspectRatio = 0.0f;
@@ -232,62 +210,6 @@ void DrawTexturedQuad(GLuint texture, bool flipped) {
     glDisableVertexAttribArray(1);
 }
 
-// libultraship allocates framebuffer textures as GL_RGB8, which has no alpha, so the cleared parts of the
-// HUD buffer would be opaque black when composited. Re-allocate our HUD texture as GL_RGBA8 at the size
-// libultraship uses (the current render size) whenever that size changes. Main context must be current.
-void EnsureHudTextureHasAlpha(GLuint texture, GLsizei width, GLsizei height) {
-    static GLuint sTexture = 0;
-    static GLsizei sWidth = 0;
-    static GLsizei sHeight = 0;
-    if (texture == 0 || width <= 0 || height <= 0 ||
-        (texture == sTexture && width == sWidth && height == sHeight)) {
-        return;
-    }
-    GLint prevTexture = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glBindTexture(GL_TEXTURE_2D, (GLuint)prevTexture);
-    sTexture = texture;
-    sWidth = width;
-    sHeight = height;
-}
-
-// Clears our HUD texture to transparent so next frame's HUD starts from nothing. Main context must be
-// current; all GL state touched here is restored.
-void ClearHudTexture(GLuint texture) {
-    static GLuint sClearFbo = 0;
-    if (texture == 0) {
-        return;
-    }
-    if (sClearFbo == 0) {
-        glGenFramebuffers(1, &sClearFbo);
-    }
-    GLint prevFbo = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-    GLfloat prevClear[4];
-    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
-    GLboolean prevMask[4];
-    glGetBooleanv(GL_COLOR_WRITEMASK, prevMask);
-    GLboolean scissorOn = glIsEnabled(GL_SCISSOR_TEST);
-
-    glBindFramebuffer(GL_FRAMEBUFFER, sClearFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-    if (scissorOn) {
-        glDisable(GL_SCISSOR_TEST);
-    }
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
-    glColorMask(prevMask[0], prevMask[1], prevMask[2], prevMask[3]);
-    if (scissorOn) {
-        glEnable(GL_SCISSOR_TEST);
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
-}
-
 // Must be called with sState.mutex held, on the render thread.
 void DestroySecondarySurfaceLocked() {
     if (sState.display != EGL_NO_DISPLAY) {
@@ -408,14 +330,10 @@ void DualScreenHUD_PresentFrame(void) {
     // The HUD buffers only exist once gameplay has redirected the HUD; the menu can be open before that
     // (title screen, file select), so it is presented either way.
     GLuint hudTexture = 0;
-    GLuint backgroundTexture = 0;
     auto intp = DualScreenHUD_GetInterpreter();
     Fast::GfxRenderingAPI* rapi = intp != nullptr ? intp->GetCurrentRenderingAPI() : nullptr;
     if (rapi != nullptr && sHudFrameBufferId != -1) {
         hudTexture = GetFrameBufferTexture(rapi, sHudFrameBufferId);
-        backgroundTexture = GetFrameBufferTexture(rapi, sBackgroundFrameBufferId);
-        EnsureHudTextureHasAlpha(hudTexture, (GLsizei)intp->mCurDimensions.width,
-                                 (GLsizei)intp->mCurDimensions.height);
     }
     if (sState.surface != EGL_NO_SURFACE &&
         (menuTexture != 0 || CVarGetInteger(CVAR_ENHANCEMENT("DualScreenHUD"), 1) != 0)) {
@@ -459,16 +377,9 @@ void DualScreenHUD_PresentFrame(void) {
                 }
                 glViewport(viewportX, viewportY, viewportWidth, viewportHeight);
 
+                // The bottom-screen buffer is fully opaque (DuoBottomScreen draws its own backdrop).
                 glDisable(GL_BLEND);
-                if (backgroundTexture != 0 && DualScreenHUD_ShouldDrawBackground()) {
-                    DrawTexturedQuad(backgroundTexture, false);
-                }
-                // The HUD buffer was drawn over transparent black, so its colours are already weighted by
-                // their alpha: composite with premultiplied-alpha blending.
-                glEnable(GL_BLEND);
-                glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
                 DrawTexturedQuad(hudTexture, false);
-                glDisable(GL_BLEND);
             }
 
             eglSwapBuffers(sState.display, sState.surface);
@@ -477,8 +388,6 @@ void DualScreenHUD_PresentFrame(void) {
             eglMakeCurrent(prevDisplay, prevDraw, prevRead, prevContext);
         }
     }
-
-    ClearHudTexture(hudTexture);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_nativeSecondaryDisplaySurfaceChanged(

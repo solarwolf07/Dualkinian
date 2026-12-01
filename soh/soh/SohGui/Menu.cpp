@@ -990,8 +990,18 @@ void Menu::DrawElement() {
                                   ImGuiWindowFlags_NoTitleBar);
             }
             // for (auto& entryName : sidebar->at(sectionIndex).sidebarOrder) {
+#ifdef __ANDROID__
+            bool duoFocusClaimed = !(i == 0 && DuoBottomMenu_WantsDefaultFocus());
+#endif
             for (auto& entry : sidebar->at(sectionIndex).columnWidgets.at(i)) {
                 MenuDrawItem(entry, menuThemeIndex);
+#ifdef __ANDROID__
+                // Duo build: controller navigation starts on the first option, not in the sidebar.
+                if (!duoFocusClaimed && ImGui::GetItemID() != 0) {
+                    ImGui::SetItemDefaultFocus();
+                    duoFocusClaimed = true;
+                }
+#endif
             }
             //}
             if (useColumns) {
