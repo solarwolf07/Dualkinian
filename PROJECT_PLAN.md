@@ -127,8 +127,28 @@ Phase 0 tasks (plan mode, read-only):
   a grotto is its own scene, but its check belongs to a region such as Hyrule
   Field.
 
+**STATUS (duo-0.4.0): done.** Deviation from the design above, accepted by the
+user: the always-visible icon row became an "all areas" grid opened from a
+button in the checklist's top bar (screen space is tight at 320x240). The list
+follows the player and snaps back on area change; a "here" button returns to it.
+
 ### Phase 4: Assets and styling
 See section 5.
+
+**STATUS (duo-0.5.0): done for the checklist** (the planned 0.5 and 0.6 were
+merged into one build at the user's request).
+- Check states are procedural 8x8 markers with distinct shapes: check mark
+  (collected), diamond (in logic), padlock (not in logic), slash (skipped).
+- Area icons: one representative item icon per area from `gItemIcons`
+  (table `AreaIcon()` in `DuoChecklistPage.cpp`): dungeons use their
+  medallion / spiritual stone or key item, overworld areas a well-known item
+  from there. The area name stays on the tile as the fallback.
+- Font: "Bottom Screen Font" (Game / Plain) and "Checklist Text Size"
+  (Small / Normal / Large) options.
+- Also added: touch item buttons on the Checklist page; Full / Compact / None
+  layout per page. App renamed to "Dualkinian" (display name only; the
+  application ID is unchanged so it installs over earlier builds).
+- Still open: texture-pack behaviour for our custom draws (needs a device test).
 
 ### Phase 5: Hint system
 See section 6.

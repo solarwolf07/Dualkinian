@@ -333,7 +333,7 @@ public class MainActivity extends SDLActivity{
             layout.setPadding(padding, padding, padding, padding);
 
             TextView message = new TextView(this);
-            message.setText("Choose where Ship of Harkinian stores saves, mods, settings, and support files.");
+            message.setText("Choose where Dualkinian stores saves, mods, settings, and support files.");
             message.setTextColor(Color.BLACK);
             layout.addView(message);
 
@@ -389,7 +389,7 @@ public class MainActivity extends SDLActivity{
         if (restartRequired) {
             runOnUiThread(() -> new AlertDialog.Builder(this)
                     .setTitle("Restart Required")
-                    .setMessage("Ship of Harkinian will use the new data folder after restarting. Existing data was copied when needed; the old folder was left in place.")
+                    .setMessage("Dualkinian will use the new data folder after restarting. Existing data was copied when needed; the old folder was left in place.")
                     .setCancelable(false)
                     .setPositiveButton("Close App", (dialog, which) -> finish())
                     .show());
@@ -599,7 +599,7 @@ public class MainActivity extends SDLActivity{
         if (!targetRootFolder.exists() || isMissingAssets || isMissingSohOtr || !isSupportFilesMarkerCurrent()
                 || !ExtractorAssetState.isCurrent(targetRootFolder, getBundledExtractorVersion())) {
             showSetupProgressDialog("Preparing Data Folder",
-                    "Copying required support files. Please keep Ship of Harkinian open; SD cards may take a few minutes.");
+                    "Copying required support files. Please keep Dualkinian open; SD cards may take a few minutes.");
             Executors.newSingleThreadExecutor().execute(() -> setupFilesInBackground(targetRootFolder));
         } else {
             setupLatch.countDown();

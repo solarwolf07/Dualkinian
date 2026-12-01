@@ -3,7 +3,7 @@
 //
 // Pages, swapped with the pause screen's own side buttons and page-turn sounds (no rotation animation):
 //   Map          area name, the minimap, touch C-buttons, Ocarina and Boots buttons
-//   Checklist    randomizer checks (DuoChecklistPage.cpp)
+//   Checklist    randomizer checks (DuoChecklistPage.cpp), and the same touch item buttons
 //   Quest Status the pause screen's quest page (DuoQuestPage.c)
 //   Run Stats    SoH's gameplay stats
 // All game graphics are resource paths loaded at runtime from the player's own archive; the tracker's own
@@ -50,15 +50,25 @@ constexpr float kSideHitPad = 10.0f;
 
 // Map page.
 constexpr float kMapCenterY = 104.0f;
-constexpr float kButtonRadius = 13.0f;
+
+// Touch item buttons (C-buttons, Ocarina, Boots), shown on the Map and Checklist pages in one of two layouts
+// chosen per page in Settings > Dual Screen. DuoChecklistPage.cpp ends its list above them (ListBottom()).
 struct RoundButton {
     float x, y;
 };
-constexpr RoundButton kCLeft = { 214.0f, 194.0f };
-constexpr RoundButton kCDown = { 240.0f, 214.0f };
-constexpr RoundButton kCRight = { 266.0f, 194.0f };
-constexpr RoundButton kOcarina = { 64.0f, 204.0f };
-constexpr RoundButton kBoots = { 98.0f, 204.0f };
+struct ButtonLayout {
+    RoundButton cLeft, cDown, cRight, ocarina, boots;
+    float radius;
+};
+// Full: the C-buttons as a diamond on the right, Ocarina and Boots on the left (as in 0.4.0).
+constexpr ButtonLayout kFullLayout = {
+    { 214.0f, 194.0f }, { 240.0f, 214.0f }, { 266.0f, 194.0f }, { 64.0f, 204.0f }, { 98.0f, 204.0f }, 13.0f
+};
+// Compact: one row along the bottom edge.
+constexpr ButtonLayout kCompactLayout = {
+    { 214.0f, 222.0f }, { 240.0f, 222.0f }, { 266.0f, 222.0f }, { 54.0f, 222.0f }, { 80.0f, 222.0f }, 11.0f
+};
+enum ButtonStyle { BUTTONS_FULL, BUTTONS_COMPACT, BUTTONS_NONE };
 
 constexpr float kTapSlop = 6.0f;
 constexpr int kDpadUpButtonIndex = 4; // index of BTN_DUP in sItemButtons (z_player.c)
@@ -78,6 +88,24 @@ int sOcarinaPendingFrames = 0; // while > 0, a D-pad Up item press uses the ocar
 int CurrentPage() {
     int page = CVarGetInteger(CVAR_ENHANCEMENT("DuoBottomPage"), PAGE_MAP);
     return (page >= 0 && page < PAGE_COUNT) ? page : PAGE_MAP;
+}
+
+// The item-button layout on `page`, or nullptr when that page shows none.
+const ButtonLayout* PageLayout(int page) {
+    int style = BUTTONS_NONE;
+    if (page == PAGE_MAP) {
+        style = CVarGetInteger(CVAR_ENHANCEMENT("DuoMapButtons"), BUTTONS_FULL);
+    } else if (page == PAGE_CHECKLIST) {
+        style = CVarGetInteger(CVAR_ENHANCEMENT("DuoChecklistButtons"), BUTTONS_COMPACT);
+    }
+    switch (style) {
+        case BUTTONS_FULL:
+            return &kFullLayout;
+        case BUTTONS_COMPACT:
+            return &kCompactLayout;
+        default:
+            return nullptr;
+    }
 }
 
 void PlaySfx(u16 sfx) {
@@ -113,10 +141,10 @@ bool SurfaceToNative(float sx, float sy, float* nx, float* ny) {
     return true;
 }
 
-bool InCircle(const RoundButton& b, float x, float y) {
+bool InCircle(const RoundButton& b, float radius, float x, float y) {
     float dx = x - b.x;
     float dy = y - b.y;
-    return dx * dx + dy * dy <= (kButtonRadius + 4.0f) * (kButtonRadius + 4.0f);
+    return dx * dx + dy * dy <= (radius + 4.0f) * (radius + 4.0f);
 }
 
 u8 OcarinaItem() {
@@ -171,14 +199,14 @@ Color_RGB8 CButtonColor() {
     return color;
 }
 
-void DrawRoundButton(Gfx** gfxp, const RoundButton& b, Color_RGB8 color, u8 alpha, bool pressed) {
-    float r = pressed ? kButtonRadius - 1.5f : kButtonRadius;
+void DrawRoundButton(Gfx** gfxp, const RoundButton& b, float radius, Color_RGB8 color, u8 alpha, bool pressed) {
+    float r = pressed ? radius - 1.5f : radius;
     DualScreenHUD_DrawTexture(gfxp, gButtonBackgroundTex, G_IM_FMT_IA, G_IM_SIZ_8b, 32, 32, b.x - r, b.y - r, b.x + r,
                               b.y + r, color.r, color.g, color.b, alpha);
 }
 
-void DrawItemIcon(Gfx** gfxp, const RoundButton& b, u8 item, u8 alpha, bool pressed) {
-    float r = (pressed ? kButtonRadius - 1.5f : kButtonRadius) - 2.0f;
+void DrawItemIcon(Gfx** gfxp, const RoundButton& b, float radius, u8 item, u8 alpha, bool pressed) {
+    float r = (pressed ? radius - 1.5f : radius) - 2.0f;
     DualScreenHUD_DrawTexture(gfxp, gItemIcons[item], G_IM_FMT_RGBA, G_IM_SIZ_32b, 32, 32, b.x - r, b.y - r, b.x + r,
                               b.y + r, 255, 255, 255, alpha);
 }
@@ -203,26 +231,55 @@ int AmmoFor(u8 item) {
     }
 }
 
-void DrawCButton(Gfx** gfxp, std::vector<DuoText>& texts, const RoundButton& b, int cIndex, bool pressed) {
+void DrawCButton(Gfx** gfxp, std::vector<DuoText>& texts, const RoundButton& b, float radius, int cIndex,
+                 bool pressed) {
     static const char* const kEmptyArrows[3] = { gEmptyCLeftArrowTex, gEmptyCDownArrowTex, gEmptyCRightArrowTex };
     const u8 item = gSaveContext.equips.buttonItems[cIndex + 1];
     const bool disabled = gSaveContext.buttonStatus[cIndex + 1] == BTN_DISABLED;
     const u8 alpha = disabled ? 90 : 255;
     Color_RGB8 color = CButtonColor();
-    DrawRoundButton(gfxp, b, color, (u8)(alpha * 0.85f), pressed);
+    DrawRoundButton(gfxp, b, radius, color, (u8)(alpha * 0.85f), pressed);
     if (item < ITEM_NONE_FE) {
-        DrawItemIcon(gfxp, b, item, alpha, pressed);
+        DrawItemIcon(gfxp, b, radius, item, alpha, pressed);
         int ammo = AmmoFor(item);
         if (ammo >= 0) {
             std::string text = std::to_string(ammo);
-            texts.push_back({ b.x - DuoText_Width(text, 0.5f) / 2.0f, b.y + 5.0f, 0.5f, text, 255, 255, 255,
+            texts.push_back({ b.x - DuoText_Width(text, 0.5f) / 2.0f, b.y + radius - 8.0f, 0.5f, text, 255, 255, 255,
                               b.x + 20.0f });
         }
     } else {
-        float r = kButtonRadius;
+        float r = radius;
         DualScreenHUD_DrawTexture(gfxp, kEmptyArrows[cIndex], G_IM_FMT_IA, G_IM_SIZ_8b, 32, 32, b.x - r, b.y - r,
                                   b.x + r, b.y + r, color.r, color.g, color.b, alpha);
     }
+}
+
+// The C-buttons, Ocarina and Boots buttons in `layout` (nothing if null).
+void DrawItemButtons(Gfx** gfxp, const ButtonLayout* layout) {
+    if (layout == nullptr) {
+        return;
+    }
+    const float r = layout->radius;
+    std::vector<DuoText> texts;
+    DrawCButton(gfxp, texts, layout->cLeft, r, 0, sFingerDown && sTarget == T_C_LEFT);
+    DrawCButton(gfxp, texts, layout->cDown, r, 1, sFingerDown && sTarget == T_C_DOWN);
+    DrawCButton(gfxp, texts, layout->cRight, r, 2, sFingerDown && sTarget == T_C_RIGHT);
+
+    const u8 ocarina = OcarinaItem();
+    if (ocarina != ITEM_NONE) {
+        bool pressed = sFingerDown && sTarget == T_OCARINA;
+        DrawRoundButton(gfxp, layout->ocarina, r, Color_RGB8{ 110, 160, 255 }, 220, pressed);
+        DrawItemIcon(gfxp, layout->ocarina, r, ocarina, 255, pressed);
+    }
+    if (ShowBootsButton()) {
+        bool pressed = sFingerDown && sTarget == T_BOOTS;
+        DrawRoundButton(gfxp, layout->boots, r, Color_RGB8{ 120, 200, 120 }, 220, pressed);
+        s32 boots = CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS);
+        if (boots >= 1 && boots <= 3) {
+            DrawItemIcon(gfxp, layout->boots, r, (u8)(ITEM_BOOTS_KOKIRI + boots - 1), 255, pressed);
+        }
+    }
+    DuoText_Flush(gfxp, texts);
 }
 
 // Draws the minimap centred on the page by pointing SoH's own minimap position options at the centre for
@@ -305,25 +362,7 @@ void DrawMapPage(PlayState* play, Gfx** gfxp) {
 
     DrawCenteredMinimap(play); // writes to OVERLAY_DISP, which is *gfxp
 
-    DrawCButton(gfxp, texts, kCLeft, 0, sFingerDown && sTarget == T_C_LEFT);
-    DrawCButton(gfxp, texts, kCDown, 1, sFingerDown && sTarget == T_C_DOWN);
-    DrawCButton(gfxp, texts, kCRight, 2, sFingerDown && sTarget == T_C_RIGHT);
-
-    const u8 ocarina = OcarinaItem();
-    if (ocarina != ITEM_NONE) {
-        bool pressed = sFingerDown && sTarget == T_OCARINA;
-        DrawRoundButton(gfxp, kOcarina, Color_RGB8{ 110, 160, 255 }, 220, pressed);
-        DrawItemIcon(gfxp, kOcarina, ocarina, 255, pressed);
-    }
-    if (ShowBootsButton()) {
-        bool pressed = sFingerDown && sTarget == T_BOOTS;
-        DrawRoundButton(gfxp, kBoots, Color_RGB8{ 120, 200, 120 }, 220, pressed);
-        s32 boots = CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS);
-        if (boots >= 1 && boots <= 3) {
-            DrawItemIcon(gfxp, kBoots, (u8)(ITEM_BOOTS_KOKIRI + boots - 1), 255, pressed);
-        }
-    }
-    DuoText_Flush(gfxp, texts);
+    DrawItemButtons(gfxp, PageLayout(PAGE_MAP));
 }
 
 struct StatRow {
@@ -423,25 +462,25 @@ Target HitTest(int page, float x, float y) {
             return T_SIDE_RIGHT;
         }
     }
-    if (page == PAGE_MAP) {
-        if (InCircle(kCLeft, x, y)) {
+    if (const ButtonLayout* layout = PageLayout(page)) {
+        const float r = layout->radius;
+        if (InCircle(layout->cLeft, r, x, y)) {
             return T_C_LEFT;
         }
-        if (InCircle(kCDown, x, y)) {
+        if (InCircle(layout->cDown, r, x, y)) {
             return T_C_DOWN;
         }
-        if (InCircle(kCRight, x, y)) {
+        if (InCircle(layout->cRight, r, x, y)) {
             return T_C_RIGHT;
         }
-        if (OcarinaItem() != ITEM_NONE && InCircle(kOcarina, x, y)) {
+        if (OcarinaItem() != ITEM_NONE && InCircle(layout->ocarina, r, x, y)) {
             return T_OCARINA;
         }
-        if (ShowBootsButton() && InCircle(kBoots, x, y)) {
+        if (ShowBootsButton() && InCircle(layout->boots, r, x, y)) {
             return T_BOOTS;
         }
-        return T_NONE;
     }
-    return T_PAGE;
+    return page == PAGE_MAP ? T_NONE : T_PAGE;
 }
 
 bool StillOnTarget(Target target) {
@@ -571,6 +610,7 @@ extern "C" void DuoBottomScreen_Draw(PlayState* play, Gfx** gfxp) {
             break;
         case PAGE_CHECKLIST:
             DuoChecklistPage_Draw(gfxp);
+            DrawItemButtons(gfxp, PageLayout(PAGE_CHECKLIST));
             break;
         case PAGE_QUEST:
             DualScreenHUD_DrawQuestPanel(gfxp);

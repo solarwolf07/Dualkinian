@@ -73,6 +73,22 @@ static const std::map<int32_t, const char*> touchFaceButtonLayoutMap = {
     { 2, "GC Layout" },
 };
 
+// Duo build: Dual Screen tab choices.
+static const std::map<int32_t, const char*> duoItemButtonsMap = {
+    { 0, "Full" },
+    { 1, "Compact" },
+    { 2, "None" },
+};
+static const std::map<int32_t, const char*> duoChecklistFontMap = {
+    { 0, "Plain" },
+    { 1, "Game" },
+};
+static const std::map<int32_t, const char*> duoChecklistTextSizeMap = {
+    { 0, "Small" },
+    { 1, "Normal" },
+    { 2, "Large" },
+};
+
 static void SetAndroidTouchControlsDisabled(bool disabled) {
     JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
     jobject activity = (jobject)SDL_AndroidGetActivity();
@@ -663,6 +679,31 @@ void SohMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Moves the minimap from the main screen to the bottom screen's map page."));
+    AddWidget(path, "Map Page Item Buttons", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("DuoMapButtons"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .ComboMap(duoItemButtonsMap)
+                     .DefaultIndex(0)
+                     .Tooltip("Touch C-buttons, Ocarina and Boots buttons on the map page. Full: C-buttons in a "
+                              "diamond. Compact: one row along the bottom. None: hidden."));
+    AddWidget(path, "Checklist Page Item Buttons", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("DuoChecklistButtons"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .ComboMap(duoItemButtonsMap)
+                     .DefaultIndex(1)
+                     .Tooltip("Touch C-buttons, Ocarina and Boots buttons under the randomizer checklist. The "
+                              "list gets shorter to make room for them."));
+    AddWidget(path, "Disable Touch Controls", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("TouchControls.Disabled"))
+        .RaceDisable(false)
+        .Callback([](WidgetInfo& info) {
+            SetAndroidTouchControlsDisabled(CVarGetInteger(CVAR_SETTING("TouchControls.Disabled"), 0) != 0);
+        })
+        .Options(CheckboxOptions().Tooltip(
+            "Hides the on-screen touch controls and the eye button on the top screen. Same option as in "
+            "Settings > Touch Controls."));
     AddWidget(path, "Settings Menu", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Settings Menu on Bottom Screen", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DualScreenMenuOnBottom"))
@@ -676,11 +717,21 @@ void SohMenu::AddMenuSettings() {
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Swaps the select (A) and back (B) buttons in the bottom-screen menu."));
     AddWidget(path, "Randomizer Checklist", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Use Game Font", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Bottom Screen Font", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("DuoChecklistGameFont"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Draws the checklist with the game's own text font. Turn off for the plain debug font."));
+        .Options(ComboboxOptions()
+                     .ComboMap(duoChecklistFontMap)
+                     .DefaultIndex(1)
+                     .Tooltip("Game: the game's own text font. Plain: a small fixed-width font that is easier "
+                              "to read for long check names."));
+    AddWidget(path, "Checklist Text Size", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("DuoChecklistTextSize"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .ComboMap(duoChecklistTextSizeMap)
+                     .DefaultIndex(1)
+                     .Tooltip("Size of the check names in the list (Game font only)."));
     AddWidget(path, "Only Show In-Logic Checks", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DuoChecklistLogicOnly"))
         .RaceDisable(false)

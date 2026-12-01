@@ -4,6 +4,10 @@
 //   top bar  : [<]  [areas grid]   Area title   [here]  [>]
 //   counts   : collected/total and how many are in logic
 //   list     : the viewed area's checks (drag to scroll), or the grid of all areas
+//   buttons  : the touch item buttons (drawn by DuoBottomScreen.cpp) below the list, if enabled
+//
+// Check states use markers drawn from rectangles (our own art, so they work with no game assets and any
+// texture pack); area icons are game item icons loaded from the player's own archive.
 #include "DuoChecklistPage.h"
 
 #include <algorithm>
@@ -34,6 +38,7 @@ extern "C" {
 #include "variables.h"
 #include "macros.h"
 #include "textures/parameter_static/parameter_static.h"
+#include "textures/icon_item_static/icon_item_static.h"
 void GfxPrint_Init(GfxPrint* printer);
 void GfxPrint_Destroy(GfxPrint* printer);
 void GfxPrint_Open(GfxPrint* printer, Gfx* dList);
@@ -109,8 +114,6 @@ constexpr float kRight = 282.0f;
 constexpr float kBarTop = 4.0f;
 constexpr float kBarBottom = 22.0f;
 constexpr float kListTop = 36.0f;
-constexpr float kListBottom = 236.0f;
-constexpr float kRowScale = 0.7f;
 constexpr float kTapSlop = 6.0f; // native pixels
 
 // Top-bar buttons.
@@ -124,6 +127,136 @@ constexpr int kGridColumns = 3;
 constexpr float kTileW = 80.0f;
 constexpr float kTileH = 30.0f;
 constexpr float kTileGap = 2.0f;
+
+// Bottom of the list/grid: above the touch item buttons. Matches the layouts in DuoBottomScreen.cpp
+// (0 = Full diamond, 1 = Compact row, 2 = none).
+float ListBottom() {
+    switch (CVarGetInteger(CVAR_ENHANCEMENT("DuoChecklistButtons"), 1)) {
+        case 0:
+            return 176.0f;
+        case 1:
+            return 206.0f;
+        default:
+            return 236.0f;
+    }
+}
+
+// Row text scale from "Checklist Text Size" (game font only; the plain font is a fixed 8 px).
+float RowScale() {
+    switch (CVarGetInteger(CVAR_ENHANCEMENT("DuoChecklistTextSize"), 1)) {
+        case 0:
+            return 0.6f;
+        case 2:
+            return 0.85f;
+        default:
+            return 0.7f;
+    }
+}
+
+// `text` cut to fit `width` at `scale`, ending in "..." when cut.
+std::string FitText(const std::string& text, float scale, float width) {
+    if (DuoText_Width(text, scale) <= width) {
+        return text;
+    }
+    std::string cut = text;
+    while (!cut.empty() && DuoText_Width(cut + "...", scale) > width) {
+        cut.pop_back();
+    }
+    while (!cut.empty() && cut.back() == ' ') {
+        cut.pop_back();
+    }
+    return cut + "...";
+}
+
+// ---- Check-state markers: 8x8 pixel shapes, each state a different shape (not just a colour).
+using Glyph = const char* [8];
+constexpr Glyph kCheckGlyph = {
+    "       #", "      ##", "     ## ", "#   ##  ", "## ##   ", " ###    ", "  #     ", "        ",
+};
+constexpr Glyph kDiamondGlyph = {
+    "   ##   ", "  ####  ", " ###### ", "########", "########", " ###### ", "  ####  ", "   ##   ",
+};
+constexpr Glyph kLockGlyph = {
+    "  ####  ", " #    # ", " #    # ", "########", "########", "###  ###", "########", "########",
+};
+constexpr Glyph kSlashGlyph = {
+    "      ##", "     ## ", "    ##  ", "   ##   ", "  ##    ", " ##     ", "##      ", "        ",
+};
+
+void DrawGlyphPass(Gfx** gfxp, const Glyph& glyph, s32 x, s32 y, u8 r, u8 g, u8 b, u8 a) {
+    for (s32 row = 0; row < 8; row++) {
+        const char* line = glyph[row];
+        for (s32 col = 0; col < 8;) {
+            if (line[col] != '#') {
+                col++;
+                continue;
+            }
+            s32 end = col;
+            while (end < 8 && line[end] == '#') {
+                end++;
+            }
+            DualScreenHUD_DrawRect(gfxp, x + col, y + row, x + end, y + row + 1, r, g, b, a);
+            col = end;
+        }
+    }
+}
+
+// The glyph with a dark drop shadow, so it reads on any background.
+void DrawGlyph(Gfx** gfxp, const Glyph& glyph, s32 x, s32 y, u8 r, u8 g, u8 b) {
+    DrawGlyphPass(gfxp, glyph, x + 1, y + 1, 0, 0, 0, 200);
+    DrawGlyphPass(gfxp, glyph, x, y, r, g, b, 255);
+}
+
+// ---- Area icons: a representative game item per area (gItemIcons, loaded from the player's archive).
+u8 AreaIcon(RandomizerCheckArea area) {
+    switch (area) {
+        case RCAREA_KOKIRI_FOREST: return ITEM_SWORD_KOKIRI;
+        case RCAREA_LOST_WOODS: return ITEM_OCARINA_FAIRY;
+        case RCAREA_SACRED_FOREST_MEADOW: return ITEM_MASK_SKULL;
+        case RCAREA_HYRULE_FIELD: return ITEM_OCARINA_TIME;
+        case RCAREA_LAKE_HYLIA: return ITEM_FISHING_POLE;
+        case RCAREA_GERUDO_VALLEY: return ITEM_POCKET_CUCCO;
+        case RCAREA_GERUDO_FORTRESS: return ITEM_GERUDO_CARD;
+        case RCAREA_WASTELAND: return ITEM_BOOTS_HOVER;
+        case RCAREA_DESERT_COLOSSUS: return ITEM_GAUNTLETS_SILVER;
+        case RCAREA_MARKET: return ITEM_BOMBCHU;
+        case RCAREA_HYRULE_CASTLE: return ITEM_LETTER_ZELDA;
+        case RCAREA_KAKARIKO_VILLAGE: return ITEM_MASK_KEATON;
+        case RCAREA_GRAVEYARD: return ITEM_HOOKSHOT;
+        case RCAREA_DEATH_MOUNTAIN_TRAIL: return ITEM_SWORD_BGS;
+        case RCAREA_GORON_CITY: return ITEM_TUNIC_GORON;
+        case RCAREA_DEATH_MOUNTAIN_CRATER: return ITEM_HAMMER;
+        case RCAREA_ZORAS_RIVER: return ITEM_BEAN;
+        case RCAREA_ZORAS_DOMAIN: return ITEM_SCALE_SILVER;
+        case RCAREA_ZORAS_FOUNTAIN: return ITEM_FARORES_WIND;
+        case RCAREA_LON_LON_RANCH: return ITEM_MILK_BOTTLE;
+        case RCAREA_DEKU_TREE: return ITEM_KOKIRI_EMERALD;
+        case RCAREA_DODONGOS_CAVERN: return ITEM_GORON_RUBY;
+        case RCAREA_JABU_JABUS_BELLY: return ITEM_ZORA_SAPPHIRE;
+        case RCAREA_FOREST_TEMPLE: return ITEM_MEDALLION_FOREST;
+        case RCAREA_FIRE_TEMPLE: return ITEM_MEDALLION_FIRE;
+        case RCAREA_WATER_TEMPLE: return ITEM_MEDALLION_WATER;
+        case RCAREA_SPIRIT_TEMPLE: return ITEM_MEDALLION_SPIRIT;
+        case RCAREA_SHADOW_TEMPLE: return ITEM_MEDALLION_SHADOW;
+        case RCAREA_BOTTOM_OF_THE_WELL: return ITEM_LENS;
+        case RCAREA_ICE_CAVERN: return ITEM_BOOTS_IRON;
+        case RCAREA_GERUDO_TRAINING_GROUND: return ITEM_ARROW_ICE;
+        case RCAREA_GANONS_CASTLE: return ITEM_ARROW_LIGHT;
+        default: return ITEM_NONE;
+    }
+}
+
+// Draws the area's icon into the square [x, x+size) x [y, y+size). Quest items (medallions, stones, Gerudo
+// Card, ...) are 24x24 RGBA32 icons, the rest 32x32 (as the pause screen and DuoQuestPage.c load them).
+void DrawAreaIcon(Gfx** gfxp, RandomizerCheckArea area, float x, float y, float size, u8 alpha = 255) {
+    const u8 item = AreaIcon(area);
+    if (item == ITEM_NONE) {
+        return;
+    }
+    const s32 texSize = (item >= ITEM_MEDALLION_FOREST && item <= ITEM_KEY_SMALL) ? 24 : 32;
+    DualScreenHUD_DrawTexture(gfxp, gItemIcons[item], G_IM_FMT_RGBA, G_IM_SIZ_32b, texSize, texSize, x, y, x + size,
+                              y + size, 255, 255, 255, alpha);
+}
 
 bool sListDirty = true;  // rebuild the per-area check lists
 bool sLogicDirty = true; // recompute which checks are in logic
@@ -328,13 +461,20 @@ void DrawTopBar(Gfx** gfxp, std::vector<DuoText>& texts, const std::string& titl
         DualScreenHUD_DrawRect(gfxp, cx - 3, cy - 3, cx + 3, cy + 3, 230, 60, 60, 255);
     }
 
-    // Title, centred between the buttons (text only).
+    // Title (with the area's icon in the list view), centred between the buttons.
     const float titleScale = 0.75f;
+    const float iconSize = 16.0f;
+    const bool withIcon = !sGridOpen && AreaIcon(sViewArea) != ITEM_NONE;
+    const float iconRoom = withIcon ? iconSize + 3.0f : 0.0f;
     const float left = kGridX1 + 4.0f;
     const float right = kHereX0 - 4.0f;
-    float width = std::min(DuoText_Width(title, titleScale), right - left);
+    std::string shown = FitText(title, titleScale, right - left - iconRoom);
+    float width = DuoText_Width(shown, titleScale) + iconRoom;
     float x = left + (right - left - width) / 2.0f;
-    texts.push_back({ x, kBarTop + 1.0f, titleScale, title, 255, 255, 255, right });
+    if (withIcon) {
+        DrawAreaIcon(gfxp, sViewArea, x, kBarTop + 1.0f, iconSize);
+    }
+    texts.push_back({ x + iconRoom, kBarTop + 1.0f, titleScale, shown, 255, 255, 255, right });
 }
 
 void DrawList(Gfx** gfxp) {
@@ -356,7 +496,8 @@ void DrawList(Gfx** gfxp) {
     texts.clear();
 
     // List backing.
-    DualScreenHUD_DrawRect(gfxp, (s32)kLeft - 2, (s32)kListTop - 2, (s32)kRight + 2, (s32)kListBottom + 2, 0, 0, 0,
+    const float listBottom = ListBottom();
+    DualScreenHUD_DrawRect(gfxp, (s32)kLeft - 2, (s32)kListTop - 2, (s32)kRight + 2, (s32)listBottom + 2, 0, 0, 0,
                            150);
 
     const auto& ctx = Rando::Context::GetInstance();
@@ -370,44 +511,66 @@ void DrawList(Gfx** gfxp) {
     });
     const bool logicOnly = CVarGetInteger(CVAR_ENHANCEMENT("DuoChecklistLogicOnly"), 0) != 0;
 
-    const float rowHeight = std::max(DuoText_LineHeight(kRowScale), 8.0f) + 1.0f;
-    const float markColumn = kLeft + 2.0f;
-    const float nameColumn = markColumn + DuoText_Width("[X] ", kRowScale);
+    const float rowScale = RowScale();
+    const float rowHeight = std::max(DuoText_LineHeight(rowScale), 9.0f) + 2.0f;
+    const float markColumn = kLeft + 3.0f;
+    const float nameColumn = markColumn + 12.0f;
     int rows = 0;
     for (RandomizerCheck rc : ordered) {
         Rando::ItemLocation* loc = ctx->GetItemLocation(rc);
-        const char* mark;
-        u8 r, g, b;
+        const Glyph* glyph;
+        u8 mr, mg, mb; // marker colour
+        u8 r, g, b;    // text colour
+        bool inLogic = false;
         if (IsCollected(loc)) {
-            mark = "[X]";
-            r = 120, g = 255, b = 120;
+            glyph = &kCheckGlyph;
+            mr = 90, mg = 230, mb = 90;
+            r = 130, g = 170, b = 130;
         } else if (loc->GetIsSkipped()) {
-            mark = "[S]";
-            r = g = b = 150;
+            glyph = &kSlashGlyph;
+            mr = mg = mb = 140;
+            r = g = b = 130;
         } else if (sInLogic.count(rc)) {
-            mark = "[ ]";
-            r = 255, g = 230, b = 0;
+            glyph = &kDiamondGlyph;
+            mr = 255, mg = 220, mb = 0;
+            r = 255, g = 245, b = 200;
+            inLogic = true;
         } else {
-            mark = " - ";
-            r = g = b = 150;
+            glyph = &kLockGlyph;
+            mr = mg = mb = 150;
+            r = g = b = 165;
         }
-        if (logicOnly && !(mark[1] == ' ' && mark[0] == '[')) {
+        if (logicOnly && !inLogic) {
             continue;
         }
         float y = kListTop + rows * rowHeight - sListScroll;
-        texts.push_back({ markColumn, y, kRowScale, mark, r, g, b, kRight });
-        texts.push_back({ nameColumn, y, kRowScale, Rando::StaticData::GetLocation(rc)->GetShortName(), r, g, b,
-                          kRight });
+        if (y + rowHeight > kListTop && y < listBottom) {
+            if (rows % 2 == 1) {
+                s32 y0 = (s32)std::max(y - 1.0f, kListTop);
+                s32 y1 = (s32)std::min(y + rowHeight - 1.0f, listBottom);
+                if (y1 > y0) {
+                    DualScreenHUD_DrawRect(gfxp, (s32)kLeft, y0, (s32)kRight, y1, 40, 50, 80, 120);
+                }
+            }
+            s32 gy = (s32)(y + (rowHeight - 2.0f - 8.0f) / 2.0f);
+            if (gy >= (s32)kListTop && gy + 9 <= (s32)listBottom) {
+                DrawGlyph(gfxp, *glyph, (s32)markColumn, gy, mr, mg, mb);
+            }
+            std::string name = FitText(Rando::StaticData::GetLocation(rc)->GetShortName(), rowScale,
+                                       kRight - 2.0f - nameColumn);
+            float ty = y + (rowHeight - 2.0f - DuoText_LineHeight(rowScale)) / 2.0f;
+            texts.push_back({ nameColumn, ty, rowScale, name, r, g, b, kRight });
+        }
         rows++;
     }
     if (rows == 0) {
-        texts.push_back({ markColumn, kListTop, kRowScale,
+        texts.push_back({ markColumn, kListTop + 2.0f, rowScale,
                           logicOnly ? "Nothing in logic here" : "No checks in this area", 150, 150, 150, kRight });
     }
     // Keep the scroll inside the list.
-    float maxScroll = std::max(0.0f, rows * rowHeight - (kListBottom - kListTop));
+    float maxScroll = std::max(0.0f, rows * rowHeight - (listBottom - kListTop));
     sListScroll = std::clamp(sListScroll, 0.0f, maxScroll);
-    DuoText_Flush(gfxp, texts, kListTop, kListBottom);
+    DuoText_Flush(gfxp, texts, kListTop, listBottom);
 }
 
 // Splits a tile label into up to two lines that fit `width`.
@@ -434,9 +597,10 @@ void DrawGrid(Gfx** gfxp) {
     texts.clear();
 
     const float gridTop = 26.0f;
+    const float gridBottom = ListBottom();
     const int count = (int)sAreas.size();
     const int gridRows = (count + kGridColumns - 1) / kGridColumns;
-    float maxScroll = std::max(0.0f, gridRows * (kTileH + kTileGap) - (kListBottom - gridTop));
+    float maxScroll = std::max(0.0f, gridRows * (kTileH + kTileGap) - (gridBottom - gridTop));
     sGridScroll = std::clamp(sGridScroll, 0.0f, maxScroll);
 
     const float nameScale = 0.5f;
@@ -444,7 +608,7 @@ void DrawGrid(Gfx** gfxp) {
         RandomizerCheckArea area = sAreas[i];
         float x0 = kLeft + (i % kGridColumns) * (kTileW + kTileGap);
         float y0 = gridTop + (i / kGridColumns) * (kTileH + kTileGap) - sGridScroll;
-        if (y0 + kTileH < gridTop || y0 > kListBottom) {
+        if (y0 + kTileH < gridTop || y0 > gridBottom) {
             continue;
         }
         AreaCounts counts = CountArea(area);
@@ -457,22 +621,31 @@ void DrawGrid(Gfx** gfxp) {
         }
         // Tiles are clipped to the grid area by not drawing ones outside it; partial tiles at the edges are fine.
         s32 ty0 = (s32)std::max(y0, gridTop);
-        s32 ty1 = (s32)std::min(y0 + kTileH, kListBottom);
+        s32 ty1 = (s32)std::min(y0 + kTileH, gridBottom);
         if (ty1 > ty0) {
             DualScreenHUD_DrawRect(gfxp, (s32)x0, ty0, (s32)(x0 + kTileW), ty1, bgR, bgG, bgB, 230);
         }
+        // Icon on the left (only when the whole icon is inside the grid area), text to its right.
+        const float iconSize = 18.0f;
+        const float iconY = y0 + (kTileH - iconSize) / 2.0f;
+        if (iconY >= gridTop && iconY + iconSize <= gridBottom) {
+            DrawAreaIcon(gfxp, area, x0 + 2.0f, iconY, iconSize, done ? 150 : 255);
+        }
+        const float textX = x0 + iconSize + 4.0f;
+        const float textW = x0 + kTileW - 2.0f - textX;
 
-        std::vector<std::string> lines = WrapTwoLines(AreaName(area), nameScale, kTileW - 4.0f);
+        std::vector<std::string> lines = WrapTwoLines(AreaName(area), nameScale, textW);
         float ty = y0 + 1.0f;
         for (const std::string& line : lines) {
-            texts.push_back({ x0 + 2.0f, ty, nameScale, line, 255, 255, 255, x0 + kTileW - 2.0f });
+            texts.push_back({ textX, ty, nameScale, FitText(line, nameScale, textW), 255, 255, 255,
+                              x0 + kTileW - 2.0f });
             ty += DuoText_LineHeight(nameScale);
         }
         char buf[32];
         snprintf(buf, sizeof(buf), "%d/%d", counts.collected, counts.total);
         std::string countText = buf;
         float cy = y0 + kTileH - DuoText_LineHeight(nameScale) - 1.0f;
-        texts.push_back({ x0 + 2.0f, cy, nameScale, countText, done ? (u8)120 : (u8)200, done ? (u8)255 : (u8)200,
+        texts.push_back({ textX, cy, nameScale, countText, done ? (u8)120 : (u8)200, done ? (u8)255 : (u8)200,
                           done ? (u8)120 : (u8)200, x0 + kTileW - 2.0f });
         if (counts.inLogic > 0) {
             snprintf(buf, sizeof(buf), "%d", counts.inLogic);
@@ -481,7 +654,7 @@ void DrawGrid(Gfx** gfxp) {
                               255, 230, 0, x0 + kTileW });
         }
     }
-    DuoText_Flush(gfxp, texts, gridTop, kListBottom);
+    DuoText_Flush(gfxp, texts, gridTop, gridBottom);
 }
 
 void HandleTap(float x, float y) {
@@ -501,7 +674,7 @@ void HandleTap(float x, float y) {
         }
         return;
     }
-    if (sGridOpen && y >= 26.0f) {
+    if (sGridOpen && y >= 26.0f && y < ListBottom()) {
         float localY = y - 26.0f + sGridScroll;
         int col = (int)((x - kLeft) / (kTileW + kTileGap));
         int row = (int)(localY / (kTileH + kTileGap));
