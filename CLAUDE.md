@@ -27,6 +27,8 @@ Read it before doing any work. Keep this file short; put detail in the plan.
 - Work one phase at a time, in the order given in `PROJECT_PLAN.md`.
 - Start in plan mode. Propose a plan and wait for approval before editing.
 - Commit after each working step with a clear message.
+- Follow the "Build-chunk workflow" in `PROJECT_PLAN.md` (short plan → user OK → autonomous build and a
+  versioned GitHub release with patch notes).
 - Ask before: upgrading the build toolchain, changing submodule pins, or any
   large refactor.
 - Do not invent APIs or file paths. Verify against the actual code, and say

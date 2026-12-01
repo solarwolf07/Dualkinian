@@ -75,6 +75,16 @@ uint8_t DualScreenHUD_ShouldDrawBackground(void) {
     return CVarGetInteger(CVAR_ENHANCEMENT("DualScreenHUDBackground"), 1) != 0;
 }
 
+uint8_t DualScreenHUD_GetBottomPage(void) {
+    // The Quest Status page is drawn in the background buffer, so it needs the background turned on.
+    if (!DualScreenHUD_ShouldDrawBackground()) {
+        return DUO_PAGE_CHECKLIST;
+    }
+    return CVarGetInteger(CVAR_ENHANCEMENT("DuoBottomPage"), DUO_PAGE_CHECKLIST) == DUO_PAGE_QUEST
+               ? DUO_PAGE_QUEST
+               : DUO_PAGE_CHECKLIST;
+}
+
 static float sSavedGfxAspectRatio = 0.0f;
 static bool sAspectRatioOverridden = false;
 

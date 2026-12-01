@@ -10,6 +10,9 @@
 #include <vector>
 
 #include "soh/OTRGlobals.h"
+#include "soh/cvar_prefixes.h"
+#include "DuoFontText.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/ShipInit.hpp"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/randomizer/randomizer_check_tracker.h"
@@ -41,7 +44,6 @@ namespace {
 constexpr int kFirstRow = 9;
 constexpr int kMaxCheckRows = 13;
 constexpr int kLeftCol = 1;
-constexpr int kMaxNameChars = 33;
 
 bool sDirty = true;
 // Area currently listed. Follows CheckTracker::GetCheckArea() (the scene's area); keeps the last known area
@@ -141,98 +143,146 @@ void RegisterDuoCheckList() {
 
 static RegisterShipInitFunc initFunc(RegisterDuoCheckList, { "IS_RANDO" });
 
-extern "C" void DuoCheckList_Draw(Gfx** gfxp) {
+namespace {
+
+struct Segment {
+    std::string text;
+    u8 r, g, b;
+};
+using Line = std::vector<Segment>;
+
+// Builds the header, up to `maxRows` check rows and the footer.
+std::vector<Line> BuildLines(int maxRows) {
+    std::vector<Line> lines;
+    if (!IS_RANDO) {
+        lines.push_back({ { "Not a randomizer save", 200, 200, 200 } });
+        return lines;
+    }
+    if (gPlayState != nullptr) {
+        RandomizerCheckArea area = CheckTracker::GetCheckArea();
+        if (area != RCAREA_INVALID && area != sArea) {
+            sArea = area;
+            sDirty = true;
+        }
+    }
+    if (sDirty) {
+        sDirty = false;
+        RebuildCheckList();
+        RecalculateInLogic();
+    }
+
+    const auto& ctx = Rando::Context::GetInstance();
+    int got = 0;
+    int inLogic = 0;
+    for (RandomizerCheck rc : sChecks) {
+        Rando::ItemLocation* loc = ctx->GetItemLocation(rc);
+        if (IsCollected(loc) || loc->GetIsSkipped()) {
+            got++;
+        } else if (sInLogic.count(rc)) {
+            inLogic++;
+        }
+    }
+
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%.22s %d/%d  logic:", sAreaName.c_str(), got, (int)sChecks.size());
+    Line header = { { buf, 255, 255, 255 } };
+    snprintf(buf, sizeof(buf), " %d", inLogic);
+    header.push_back({ buf, 255, 230, 0 });
+    lines.push_back(header);
+
+    std::vector<RandomizerCheck> ordered = sChecks;
+    std::stable_sort(ordered.begin(), ordered.end(), [&ctx](RandomizerCheck a, RandomizerCheck b) {
+        return DisplayRank(a, ctx->GetItemLocation(a)) < DisplayRank(b, ctx->GetItemLocation(b));
+    });
+
+    int shown = 0;
+    for (RandomizerCheck rc : ordered) {
+        if (shown == maxRows) {
+            break;
+        }
+        Rando::ItemLocation* loc = ctx->GetItemLocation(rc);
+        const std::string& name = Rando::StaticData::GetLocation(rc)->GetShortName();
+        if (IsCollected(loc)) {
+            lines.push_back({ { "[X]", 120, 255, 120 }, { name, 120, 255, 120 } });
+        } else if (loc->GetIsSkipped()) {
+            lines.push_back({ { "[S]", 150, 150, 150 }, { name, 150, 150, 150 } });
+        } else if (sInLogic.count(rc)) {
+            lines.push_back({ { "[ ]", 255, 230, 0 }, { name, 255, 230, 0 } });
+        } else {
+            lines.push_back({ { " - ", 150, 150, 150 }, { name, 150, 150, 150 } });
+        }
+        shown++;
+    }
+
+    int hidden = (int)sChecks.size() - shown;
+    if (hidden > 0) {
+        snprintf(buf, sizeof(buf), "+%d more  logic search %d ms", hidden, (int)sLogicSearchMs);
+    } else {
+        snprintf(buf, sizeof(buf), "logic search %d ms", (int)sLogicSearchMs);
+    }
+    lines.push_back({ { buf, 150, 150, 150 } });
+    return lines;
+}
+
+// Game font: rows 10 px apart between the HUD's top and bottom elements (y 71..201).
+constexpr float kFontScale = 0.65f;
+constexpr float kFontLineHeight = 10.0f;
+constexpr float kFontTop = 71.0f;
+constexpr float kFontLeft = 8.0f;
+constexpr float kFontRight = 312.0f;
+constexpr int kFontMaxCheckRows = 11;
+
+void DrawWithGameFont(Gfx** gfxp) {
+    std::vector<Line> lines = BuildLines(kFontMaxCheckRows);
+    // Check rows: the mark in its own column so the names line up.
+    const float nameColumn = kFontLeft + DuoFont_Width("[X] ", kFontScale);
+    DuoFont_Begin(gfxp);
+    float y = kFontTop;
+    for (size_t i = 0; i < lines.size(); i++) {
+        const Line& line = lines[i];
+        bool checkRow = line.size() == 2 && line[0].text.size() == 3 && i != 0;
+        float x = kFontLeft;
+        for (size_t s = 0; s < line.size(); s++) {
+            if (checkRow && s == 1) {
+                x = nameColumn;
+            }
+            x = DuoFont_Draw(gfxp, x, y, kFontScale, line[s].text.c_str(), line[s].r, line[s].g, line[s].b,
+                             kFontRight);
+        }
+        y += kFontLineHeight;
+    }
+}
+
+void DrawWithDebugFont(Gfx** gfxp) {
+    std::vector<Line> lines = BuildLines(kMaxCheckRows);
     GfxPrint printer;
     GfxPrint_Init(&printer);
     GfxPrint_Open(&printer, *gfxp);
-
-    if (!IS_RANDO) {
-        GfxPrint_SetColor(&printer, 200, 200, 200, 255);
-        GfxPrint_SetPos(&printer, kLeftCol, kFirstRow);
-        GfxPrint_Printf(&printer, "Not a randomizer save");
-    } else {
-        if (gPlayState != nullptr) {
-            RandomizerCheckArea area = CheckTracker::GetCheckArea();
-            if (area != RCAREA_INVALID && area != sArea) {
-                sArea = area;
-                sDirty = true;
-            }
-        }
-        if (sDirty) {
-            sDirty = false;
-            RebuildCheckList();
-            RecalculateInLogic();
-        }
-
-        const auto& ctx = Rando::Context::GetInstance();
-        int got = 0;
-        int inLogic = 0;
-        for (RandomizerCheck rc : sChecks) {
-            Rando::ItemLocation* loc = ctx->GetItemLocation(rc);
-            if (IsCollected(loc) || loc->GetIsSkipped()) {
-                got++;
-            } else if (sInLogic.count(rc)) {
-                inLogic++;
-            }
-        }
-
-        int row = kFirstRow;
-        GfxPrint_SetColor(&printer, 255, 255, 255, 255);
+    int row = kFirstRow;
+    for (const Line& line : lines) {
         GfxPrint_SetPos(&printer, kLeftCol, row);
-        char header[48];
-        snprintf(header, sizeof(header), "%.22s %d/%d  logic:", sAreaName.c_str(), got, (int)sChecks.size());
-        GfxPrint_Printf(&printer, "%s", header);
-        GfxPrint_SetColor(&printer, 255, 230, 0, 255);
-        GfxPrint_Printf(&printer, " %d", inLogic);
-        row++;
-
-        std::vector<RandomizerCheck> ordered = sChecks;
-        std::stable_sort(ordered.begin(), ordered.end(), [&ctx](RandomizerCheck a, RandomizerCheck b) {
-            return DisplayRank(a, ctx->GetItemLocation(a)) < DisplayRank(b, ctx->GetItemLocation(b));
-        });
-
-        int shown = 0;
-        for (RandomizerCheck rc : ordered) {
-            if (shown == kMaxCheckRows) {
-                break;
-            }
-            Rando::ItemLocation* loc = ctx->GetItemLocation(rc);
-            const char* mark;
-            if (IsCollected(loc)) {
-                mark = "[X]";
-                GfxPrint_SetColor(&printer, 120, 255, 120, 255);
-            } else if (loc->GetIsSkipped()) {
-                mark = "[S]";
-                GfxPrint_SetColor(&printer, 150, 150, 150, 255);
-            } else if (sInLogic.count(rc)) {
-                mark = "[ ]";
-                GfxPrint_SetColor(&printer, 255, 230, 0, 255);
-            } else {
-                mark = " - ";
-                GfxPrint_SetColor(&printer, 150, 150, 150, 255);
-            }
+        std::string used;
+        for (size_t s = 0; s < line.size(); s++) {
             // Format with the C library; GfxPrint's own printf only needs to handle plain %s.
-            char line[48];
-            snprintf(line, sizeof(line), "%s %.*s", mark, kMaxNameChars,
-                     Rando::StaticData::GetLocation(rc)->GetShortName().c_str());
-            GfxPrint_SetPos(&printer, kLeftCol, row);
-            GfxPrint_Printf(&printer, "%s", line);
-            row++;
-            shown++;
+            std::string text = (s > 0 && line.size() == 2 && line[0].text.size() == 3 ? " " : "") + line[s].text;
+            const size_t room = 38 - std::min<size_t>(38, used.size());
+            text = text.substr(0, room);
+            used += text;
+            GfxPrint_SetColor(&printer, line[s].r, line[s].g, line[s].b, 255);
+            GfxPrint_Printf(&printer, "%s", text.c_str());
         }
-
-        char footer[48];
-        int hidden = (int)sChecks.size() - shown;
-        if (hidden > 0) {
-            snprintf(footer, sizeof(footer), "+%d more  logic search %d ms", hidden, (int)sLogicSearchMs);
-        } else {
-            snprintf(footer, sizeof(footer), "logic search %d ms", (int)sLogicSearchMs);
-        }
-        GfxPrint_SetColor(&printer, 150, 150, 150, 255);
-        GfxPrint_SetPos(&printer, kLeftCol, row);
-        GfxPrint_Printf(&printer, "%s", footer);
+        row++;
     }
-
     *gfxp = GfxPrint_Close(&printer);
     GfxPrint_Destroy(&printer);
+}
+
+} // namespace
+
+extern "C" void DuoCheckList_Draw(Gfx** gfxp) {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("DuoChecklistGameFont"), 1) != 0) {
+        DrawWithGameFont(gfxp);
+    } else {
+        DrawWithDebugFont(gfxp);
+    }
 }

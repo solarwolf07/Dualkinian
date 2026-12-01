@@ -39,6 +39,11 @@ uint8_t DualScreenHUD_ShouldMirrorOnMainScreen(void);
 int32_t DualScreenHUD_GetBackgroundFrameBufferId(void);
 uint8_t DualScreenHUD_ShouldDrawBackground(void);
 
+// Duo build: which page the bottom screen shows. Tapping the bottom screen (menu closed) switches it.
+#define DUO_PAGE_CHECKLIST 0
+#define DUO_PAGE_QUEST 1
+uint8_t DualScreenHUD_GetBottomPage(void);
+
 // Duo build: size in pixels of the secondary display's surface. Returns 0 if none is attached.
 uint8_t DualScreenHUD_GetSecondarySize(int32_t* width, int32_t* height);
 
@@ -51,9 +56,13 @@ void DualScreenHUD_ShowMenuTextureThisFrame(uint32_t glTexture);
 // keeping its transparency. Call after gsSPResetFB. Defined in DualScreenHUDDraw.c.
 void DualScreenHUD_DrawHudOnMainScreen(Gfx** gfxp, s32 hudFrameBuffer);
 
-// Draws the pause-menu "Select Item" panel (game textures from the player's own archive) stretched over
-// the whole 320x240 buffer currently bound. Defined in DualScreenHUDDraw.c.
+// Draws the bottom-screen background for the current page (game textures from the player's own archive)
+// stretched over the whole 320x240 buffer currently bound: the "Select Item" panel behind the checklist, or
+// the "Quest Status" panel with the quest items the player owns. Defined in DualScreenHUDDraw.c.
 void DualScreenHUD_DrawBackground(Gfx** gfxp);
+
+// Quest Status page contents (medallions, stones, songs, ...), drawn over the quest panel. DuoQuestPage.c.
+void DuoQuestPage_Draw(Gfx** gfxp);
 
 // Draws a translucent dark rectangle (native 320x240 coordinates) for text readability.
 void DualScreenHUD_DrawDarkPanel(Gfx** gfxp, s32 x0, s32 y0, s32 x1, s32 y1, u8 alpha);

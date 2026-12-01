@@ -6,10 +6,16 @@
 
 #include <functional>
 
-// Draws the menu on the bottom screen by calling `drawMenu` inside the bottom-screen ImGui context.
-// Returns false (and draws nothing) when no secondary display is attached or the feature is turned off,
-// in which case the caller should draw the menu normally.
-bool DuoBottomMenu_Draw(const std::function<void()>& drawMenu);
+struct DuoBottomMenuHooks {
+    std::function<void()> draw;                // draws the menu (inside the bottom-screen ImGui context)
+    std::function<void()> close;               // hides the menu
+    std::function<void(int, int)> step;        // (top tab step, sidebar section step), each -1/0/+1
+};
 
-// Blocks controller/touch input from reaching the game while the menu is visible. Call every frame.
+// Draws the menu on the bottom screen using `hooks`. Returns false (and draws nothing) when no secondary
+// display is attached or the feature is turned off, in which case the caller should draw the menu normally.
+bool DuoBottomMenu_Draw(const DuoBottomMenuHooks& hooks);
+
+// Call every frame. Blocks controller input from reaching the game while the menu is visible, and handles
+// bottom-screen taps while the menu is not shown there (they switch the bottom-screen page).
 void DuoBottomMenu_UpdateGameInputBlock(bool menuVisible);

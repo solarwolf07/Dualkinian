@@ -10,6 +10,7 @@
 #include "DualScreenHUD.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <ship/Context.h>
 #include <ship/controller/controldeck/ControlDeck.h>
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -26,6 +27,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cfloat>
 #include <cmath>
 #include <mutex>
@@ -35,6 +37,7 @@ namespace {
 
 constexpr int32_t kGameInputBlockId = 0xD0A1; // arbitrary id, unique to this feature
 constexpr float kTapSlopPixels = 24.0f;       // finger movement beyond this turns a tap into a scroll
+constexpr long long kLongPressMs = 350;       // holding still this long turns a touch into a mouse drag
 
 // Touch events from the bottom screen's SurfaceView (Android UI thread), consumed on the game thread.
 struct TouchEvent {
@@ -51,11 +54,27 @@ GLuint sTexture = 0;
 int32_t sTexWidth = 0;
 int32_t sTexHeight = 0;
 
-// Tap-vs-scroll tracking for touch.
-bool sFingerDown = false;
-bool sScrolling = false;
-float sStartX = 0.0f, sStartY = 0.0f, sLastY = 0.0f;
-bool sHideCursorNextFrame = false;
+// Touch state (game thread only).
+enum class TouchMode { None, Pending, Scroll, Drag };
+TouchMode sTouchMode = TouchMode::None;
+float sStartX = 0.0f, sStartY = 0.0f, sCurX = 0.0f, sCurY = 0.0f, sLastScrollY = 0.0f;
+float sScrollAccum = 0.0f;        // finger movement (pixels) to apply as scrolling this frame
+ImGuiID sScrollWindowId = 0;      // panel being scrolled by the current drag
+std::chrono::steady_clock::time_point sDownTime;
+float sLastSentX = -FLT_MAX, sLastSentY = -FLT_MAX;
+
+// Controller state for edge detection.
+uint32_t sFrame = 0;              // counts UpdateGameInputBlock calls (one per frame)
+uint32_t sLastMenuFrame = 0;      // last frame the bottom menu was drawn
+bool sPrevL = false, sPrevR = false, sPrevZL = false, sPrevZR = false, sPrevB = false;
+bool sBPressedWhileIdle = false;
+
+std::vector<TouchEvent> TakeTouchEvents() {
+    std::vector<TouchEvent> events;
+    std::lock_guard<std::mutex> lock(sTouchMutex);
+    events.swap(sTouchQueue);
+    return events;
+}
 
 bool EnsureRenderTarget(int32_t width, int32_t height) {
     if (sFbo != 0 && width == sTexWidth && height == sTexHeight) {
@@ -91,84 +110,124 @@ bool EnsureRenderTarget(int32_t width, int32_t height) {
     return complete;
 }
 
-void FeedTouch(ImGuiIO& io) {
-    std::vector<TouchEvent> events;
-    {
-        std::lock_guard<std::mutex> lock(sTouchMutex);
-        events.swap(sTouchQueue);
-    }
-    if (sHideCursorNextFrame) {
-        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
-        sHideCursorNextFrame = false;
-    }
-    // Wheel units: ImGui scrolls about 5 lines per unit.
-    const float pixelsPerWheelUnit = std::max(1.0f, 5.0f * 13.0f * io.FontGlobalScale);
-
-    for (const TouchEvent& ev : events) {
-        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
-        switch (ev.action) {
-            case 0: // DOWN: wait to see whether this is a tap or a scroll
-                sFingerDown = true;
-                sScrolling = false;
-                sStartX = ev.x;
-                sStartY = ev.y;
-                sLastY = ev.y;
-                io.AddMousePosEvent(ev.x, ev.y);
-                break;
-            case 2: // MOVE
-                if (!sFingerDown) {
-                    break;
-                }
-                if (!sScrolling && (std::fabs(ev.x - sStartX) > kTapSlopPixels ||
-                                    std::fabs(ev.y - sStartY) > kTapSlopPixels)) {
-                    sScrolling = true;
-                }
-                if (sScrolling) {
-                    io.AddMousePosEvent(ev.x, ev.y);
-                    io.AddMouseWheelEvent(0.0f, (ev.y - sLastY) / pixelsPerWheelUnit);
-                    sLastY = ev.y;
-                }
-                break;
-            case 1: // UP: a tap becomes a click where the finger went down
-                if (sFingerDown && !sScrolling) {
-                    io.AddMousePosEvent(sStartX, sStartY);
-                    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
-                    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
-                }
-                sFingerDown = false;
-                sScrolling = false;
-                sHideCursorNextFrame = true;
-                break;
-            default: // CANCEL
-                sFingerDown = false;
-                sScrolling = false;
-                sHideCursorNextFrame = true;
-                break;
-        }
+void SendMousePos(ImGuiIO& io, float x, float y) {
+    if (x != sLastSentX || y != sLastSentY) {
+        io.AddMousePosEvent(x, y);
+        sLastSentX = x;
+        sLastSentY = y;
     }
 }
 
-// Physical controller buttons (SDL game controllers, the same devices the game reads) become ImGui
-// gamepad navigation keys for the bottom-screen context. Game input is blocked while the menu is open.
-void FeedGamepad(ImGuiIO& io) {
-    struct ButtonMap {
-        SDL_GameControllerButton button;
-        ImGuiKey key;
-    };
-    static const ButtonMap kButtons[] = {
-        { SDL_CONTROLLER_BUTTON_DPAD_UP, ImGuiKey_GamepadDpadUp },
-        { SDL_CONTROLLER_BUTTON_DPAD_DOWN, ImGuiKey_GamepadDpadDown },
-        { SDL_CONTROLLER_BUTTON_DPAD_LEFT, ImGuiKey_GamepadDpadLeft },
-        { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, ImGuiKey_GamepadDpadRight },
-        { SDL_CONTROLLER_BUTTON_A, ImGuiKey_GamepadFaceDown },
-        { SDL_CONTROLLER_BUTTON_B, ImGuiKey_GamepadFaceRight },
-        { SDL_CONTROLLER_BUTTON_X, ImGuiKey_GamepadFaceLeft },
-        { SDL_CONTROLLER_BUTTON_Y, ImGuiKey_GamepadFaceUp },
-        { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, ImGuiKey_GamepadL1 },
-        { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, ImGuiKey_GamepadR1 },
-        { SDL_CONTROLLER_BUTTON_START, ImGuiKey_GamepadStart },
-    };
-    bool pressed[sizeof(kButtons) / sizeof(kButtons[0])] = {};
+// Turns this frame's touch events into at most one mouse move plus button changes, so ImGui's input queue
+// never builds up a backlog (it processes a move and a button/wheel change in separate frames).
+//   tap                       -> click where the finger went down
+//   drag                      -> scroll the panel under the finger, 1:1 (see ApplyTouchScroll)
+//   hold still, then drag     -> real mouse drag (for sliders)
+void FeedTouch(ImGuiIO& io) {
+    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    const auto now = std::chrono::steady_clock::now();
+    bool pressNow = false;
+    bool releaseNow = false;
+
+    for (const TouchEvent& ev : TakeTouchEvents()) {
+        switch (ev.action) {
+            case 0: // DOWN
+                sTouchMode = TouchMode::Pending;
+                sStartX = sCurX = ev.x;
+                sStartY = sCurY = ev.y;
+                sDownTime = now;
+                sScrollWindowId = 0;
+                break;
+            case 2: // MOVE
+                if (sTouchMode == TouchMode::None) {
+                    break;
+                }
+                sCurX = ev.x;
+                sCurY = ev.y;
+                if (sTouchMode == TouchMode::Pending &&
+                    (std::fabs(sCurX - sStartX) > kTapSlopPixels || std::fabs(sCurY - sStartY) > kTapSlopPixels)) {
+                    sTouchMode = TouchMode::Scroll;
+                    sLastScrollY = sStartY;
+                }
+                if (sTouchMode == TouchMode::Scroll) {
+                    sScrollAccum += sCurY - sLastScrollY;
+                    sLastScrollY = sCurY;
+                }
+                break;
+            case 1: // UP
+                if (sTouchMode == TouchMode::Pending) {
+                    pressNow = true; // tap: press and release at the down position
+                    releaseNow = true;
+                } else if (sTouchMode == TouchMode::Drag) {
+                    releaseNow = true;
+                }
+                sTouchMode = TouchMode::None;
+                break;
+            default: // CANCEL
+                if (sTouchMode == TouchMode::Drag) {
+                    releaseNow = true;
+                }
+                sTouchMode = TouchMode::None;
+                break;
+        }
+    }
+
+    // Held still long enough: becomes a mouse drag (press now, follow the finger, release on lift).
+    if (sTouchMode == TouchMode::Pending &&
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - sDownTime).count() >= kLongPressMs) {
+        sTouchMode = TouchMode::Drag;
+        pressNow = true;
+    }
+
+    if (pressNow) {
+        SendMousePos(io, sStartX, sStartY);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    }
+    if (sTouchMode == TouchMode::Drag) {
+        SendMousePos(io, sCurX, sCurY);
+    } else if (sTouchMode == TouchMode::Pending || sTouchMode == TouchMode::Scroll) {
+        SendMousePos(io, sStartX, sStartY); // hover stays where the finger went down
+    }
+    if (releaseNow) {
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    }
+    if (sTouchMode == TouchMode::None && !pressNow && !releaseNow) {
+        SendMousePos(io, -FLT_MAX, -FLT_MAX); // no finger: no hover highlight
+    }
+}
+
+// Scrolls the panel under the finger by this frame's finger movement. Call between NewFrame and drawing.
+void ApplyTouchScroll() {
+    if (sTouchMode != TouchMode::Scroll) {
+        sScrollAccum = 0.0f;
+        return;
+    }
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiWindow* window = sScrollWindowId != 0 ? ImGui::FindWindowByID(sScrollWindowId) : nullptr;
+    if (window == nullptr) {
+        // The innermost panel under the finger that can actually scroll.
+        window = g.HoveredWindow;
+        while (window != nullptr && window->ScrollMax.y <= 0.0f) {
+            window = window->ParentWindow;
+        }
+        sScrollWindowId = window != nullptr ? window->ID : 0;
+    }
+    if (window != nullptr && sScrollAccum != 0.0f) {
+        ImGui::SetScrollY(window, window->Scroll.y - sScrollAccum);
+    }
+    sScrollAccum = 0.0f;
+}
+
+bool ReadButton(SDL_GameController* gc, SDL_GameControllerButton button) {
+    return SDL_GameControllerGetButton(gc, button) != 0;
+}
+
+// Physical controller buttons (SDL game controllers, the same devices the game reads) become ImGui gamepad
+// navigation keys for the bottom-screen context. L/R, L2/R2 and B are handled here directly.
+void FeedGamepad(ImGuiIO& io, const DuoBottomMenuHooks& hooks, bool& closeRequested) {
+    const bool swapAB = CVarGetInteger(CVAR_ENHANCEMENT("DualScreenMenuSwapAB"), 0) != 0;
+    bool up = false, down = false, left = false, right = false, a = false, b = false, x = false, y = false;
+    bool l = false, r = false, zl = false, zr = false;
     float leftX = 0.0f;
     float leftY = 0.0f;
 
@@ -183,22 +242,73 @@ void FeedGamepad(ImGuiIO& io) {
         if (gc == nullptr) {
             continue;
         }
-        for (size_t b = 0; b < sizeof(kButtons) / sizeof(kButtons[0]); b++) {
-            pressed[b] = pressed[b] || SDL_GameControllerGetButton(gc, kButtons[b].button) != 0;
+        up |= ReadButton(gc, SDL_CONTROLLER_BUTTON_DPAD_UP);
+        down |= ReadButton(gc, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+        left |= ReadButton(gc, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+        right |= ReadButton(gc, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+        a |= ReadButton(gc, SDL_CONTROLLER_BUTTON_A);
+        b |= ReadButton(gc, SDL_CONTROLLER_BUTTON_B);
+        x |= ReadButton(gc, SDL_CONTROLLER_BUTTON_X);
+        y |= ReadButton(gc, SDL_CONTROLLER_BUTTON_Y);
+        l |= ReadButton(gc, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+        r |= ReadButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+        zl |= SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000;
+        zr |= SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000;
+        float sx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
+        float sy = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
+        if (std::fabs(sx) > std::fabs(leftX)) {
+            leftX = sx;
         }
-        float x = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
-        float y = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
-        if (std::fabs(x) > std::fabs(leftX)) {
-            leftX = x;
+        if (std::fabs(sy) > std::fabs(leftY)) {
+            leftY = sy;
         }
-        if (std::fabs(y) > std::fabs(leftY)) {
-            leftY = y;
-        }
+    }
+    if (swapAB) {
+        std::swap(a, b);
     }
 
-    for (size_t b = 0; b < sizeof(kButtons) / sizeof(kButtons[0]); b++) {
-        io.AddKeyEvent(kButtons[b].key, pressed[b]); // ImGui ignores repeats of the same state
+    // First frame after the menu (re)appears: take the current state as the baseline, so buttons still
+    // held from before don't count as new presses.
+    if (sLastMenuFrame + 1 != sFrame) {
+        sPrevL = l;
+        sPrevR = r;
+        sPrevZL = zl;
+        sPrevZR = zr;
+        sPrevB = b;
+        sBPressedWhileIdle = false;
     }
+    sLastMenuFrame = sFrame;
+
+    int headerStep = (l && !sPrevL ? -1 : 0) + (r && !sPrevR ? 1 : 0);
+    int sidebarStep = (zl && !sPrevZL ? -1 : 0) + (zr && !sPrevZR ? 1 : 0);
+    if ((headerStep != 0 || sidebarStep != 0) && hooks.step) {
+        hooks.step(headerStep, sidebarStep);
+    }
+
+    // B: ImGui's "back" (leaves a widget being edited). Releasing B also closes the menu if it was pressed
+    // while nothing was being edited and no popup was open (state from the previous frame).
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (b && !sPrevB) {
+        sBPressedWhileIdle = g.ActiveId == 0 && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+    }
+    if (!b && sPrevB && sBPressedWhileIdle) {
+        closeRequested = true;
+        sBPressedWhileIdle = false;
+    }
+    sPrevL = l;
+    sPrevR = r;
+    sPrevZL = zl;
+    sPrevZR = zr;
+    sPrevB = b;
+
+    io.AddKeyEvent(ImGuiKey_GamepadDpadUp, up); // ImGui ignores repeats of the same state
+    io.AddKeyEvent(ImGuiKey_GamepadDpadDown, down);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, left);
+    io.AddKeyEvent(ImGuiKey_GamepadDpadRight, right);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceDown, a);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceRight, b);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceLeft, x);
+    io.AddKeyEvent(ImGuiKey_GamepadFaceUp, y);
     auto stick = [](float v) {
         const float deadZone = 0.35f;
         return v > deadZone ? std::min(1.0f, (v - deadZone) / (1.0f - deadZone)) : 0.0f;
@@ -209,14 +319,38 @@ void FeedGamepad(ImGuiIO& io) {
     io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, stick(leftY) > 0.0f, stick(leftY));
 }
 
+// Taps on the bottom screen while the menu isn't shown there switch the bottom-screen page.
+void HandlePageTaps() {
+    for (const TouchEvent& ev : TakeTouchEvents()) {
+        if (ev.action == 0) {
+            sTouchMode = TouchMode::Pending;
+            sStartX = ev.x;
+            sStartY = ev.y;
+        } else if (ev.action == 2) {
+            if (sTouchMode == TouchMode::Pending &&
+                (std::fabs(ev.x - sStartX) > kTapSlopPixels || std::fabs(ev.y - sStartY) > kTapSlopPixels)) {
+                sTouchMode = TouchMode::None;
+            }
+        } else {
+            if (ev.action == 1 && sTouchMode == TouchMode::Pending) {
+                int page = CVarGetInteger(CVAR_ENHANCEMENT("DuoBottomPage"), 0);
+                CVarSetInteger(CVAR_ENHANCEMENT("DuoBottomPage"), page == 0 ? 1 : 0);
+                CVarSave();
+            }
+            sTouchMode = TouchMode::None;
+        }
+    }
+}
+
 // Bigger menu text by default on the Duo: SoH's own "Menu Scale" setting otherwise defaults to 1.0x on
-// Android. Applied once; afterwards the setting is the user's to change.
+// Android. Applied once per default change; afterwards the setting is the user's to change.
 void ApplyDefaultMenuScale() {
-    if (CVarGetInteger(CVAR_ENHANCEMENT("DuoMenuScaleDefaultApplied"), 0)) {
+    // 1 = the 2.0x default of build 0.3.0, 2 = 1.25x (0.3.1, after on-device feedback).
+    if (CVarGetInteger(CVAR_ENHANCEMENT("DuoMenuScaleDefaultApplied"), 0) >= 2) {
         return;
     }
-    CVarSetFloat(CVAR_SETTING("ImGuiScale.Value"), 2.0f);
-    CVarSetInteger(CVAR_ENHANCEMENT("DuoMenuScaleDefaultApplied"), 1);
+    CVarSetFloat(CVAR_SETTING("ImGuiScale.Value"), 1.25f);
+    CVarSetInteger(CVAR_ENHANCEMENT("DuoMenuScaleDefaultApplied"), 2);
     CVarSave();
     if (ImGui::GetCurrentContext() != nullptr && OTRGlobals::Instance != nullptr) {
         OTRGlobals::Instance->ScaleImGui();
@@ -227,7 +361,7 @@ void ApplyDefaultMenuScale() {
 
 static RegisterShipInitFunc initFunc(ApplyDefaultMenuScale);
 
-bool DuoBottomMenu_Draw(const std::function<void()>& drawMenu) {
+bool DuoBottomMenu_Draw(const DuoBottomMenuHooks& hooks) {
     if (CVarGetInteger(CVAR_ENHANCEMENT("DualScreenMenuOnBottom"), 1) == 0) {
         return false;
     }
@@ -269,12 +403,14 @@ bool DuoBottomMenu_Draw(const std::function<void()>& drawMenu) {
     io.DeltaTime = deltaTime;
     io.FontGlobalScale = fontScale;
     ImGui::GetStyle() = mainStyle;
+    bool closeRequested = false;
+    FeedGamepad(io, hooks, closeRequested);
     FeedTouch(io);
-    FeedGamepad(io);
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui::NewFrame();
-    drawMenu();
+    ApplyTouchScroll();
+    hooks.draw();
     ImGui::Render();
 
     // Render into our texture, preserving the main renderer's GL state.
@@ -304,10 +440,22 @@ bool DuoBottomMenu_Draw(const std::function<void()>& drawMenu) {
 
     ImGui::SetCurrentContext(mainContext);
     DualScreenHUD_ShowMenuTextureThisFrame(sTexture);
+    if (closeRequested && hooks.close) {
+        hooks.close();
+    }
     return true;
 }
 
 void DuoBottomMenu_UpdateGameInputBlock(bool menuVisible) {
+    sFrame++;
+    int32_t width = 0;
+    int32_t height = 0;
+    const bool menuOnBottom = menuVisible && CVarGetInteger(CVAR_ENHANCEMENT("DualScreenMenuOnBottom"), 1) != 0 &&
+                              DualScreenHUD_GetSecondarySize(&width, &height);
+    if (!menuOnBottom) {
+        HandlePageTaps(); // also keeps old touches from being replayed when the menu opens
+    }
+
     static bool sBlocked = false;
     if (menuVisible == sBlocked) {
         return;
@@ -336,7 +484,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_nativeSeconda
 
 #else // !defined(__ANDROID__)
 
-bool DuoBottomMenu_Draw(const std::function<void()>& drawMenu) {
+bool DuoBottomMenu_Draw(const DuoBottomMenuHooks& hooks) {
     return false;
 }
 

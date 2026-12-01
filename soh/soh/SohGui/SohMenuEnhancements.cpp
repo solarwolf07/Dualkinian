@@ -763,6 +763,15 @@ void SohMenu::AddMenuEnhancements() {
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Shows this settings menu on the secondary screen (touch or controller to navigate) instead of "
             "over the game."));
+    AddWidget(path, "Dual Screen Menu: Swap A/B", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DualScreenMenuSwapAB"))
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Swaps the select (A) and back (B) buttons in the bottom-screen menu."));
+    AddWidget(path, "Dual Screen Checklist: Use Game Font", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DuoChecklistGameFont"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Draws the bottom-screen checklist with the game's own text font (from your game files). Turn off "
+            "for the smaller, plainer debug font, which fits more rows."));
 #endif
     AddWidget(path, "Disable Hot/Underwater Warning Text", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DisableTunicWarningText"))

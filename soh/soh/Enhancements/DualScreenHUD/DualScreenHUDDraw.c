@@ -19,6 +19,14 @@ static void* sDuoBackgroundTiles[15] = {
     gPauseSelectItem22Tex,    gPauseSelectItem23Tex,    gPauseSelectItem24Tex,
 };
 
+// The "Quest Status" page, same layout (sQuestStatusENGTexs in z_kaleido_scope_PAL.c).
+static void* sDuoQuestTiles[15] = {
+    gPauseQuestStatus00ENGTex, gPauseQuestStatus01Tex,    gPauseQuestStatus02Tex,    gPauseQuestStatus03Tex,
+    gPauseQuestStatus04Tex,    gPauseQuestStatus10ENGTex, gPauseQuestStatus11Tex,    gPauseQuestStatus12Tex,
+    gPauseQuestStatus13Tex,    gPauseQuestStatus14Tex,    gPauseQuestStatus20ENGTex, gPauseQuestStatus21Tex,
+    gPauseQuestStatus22Tex,    gPauseQuestStatus23Tex,    gPauseQuestStatus24Tex,
+};
+
 void DualScreenHUD_DrawDarkPanel(Gfx** gfxp, s32 x0, s32 y0, s32 x1, s32 y1, u8 alpha) {
     Gfx* gfx = *gfxp;
     gDPPipeSync(gfx++);
@@ -38,6 +46,8 @@ void DualScreenHUD_DrawBackground(Gfx** gfxp) {
     static const u8 kRowTint[5][3] = {
         { 10, 50, 80 }, { 40, 75, 105 }, { 70, 100, 130 }, { 40, 75, 105 }, { 10, 50, 80 },
     };
+    const u8 questPage = DualScreenHUD_GetBottomPage() == DUO_PAGE_QUEST;
+    void** tiles = questPage ? sDuoQuestTiles : sDuoBackgroundTiles;
     Gfx* gfx = *gfxp;
     s32 col;
     s32 row;
@@ -61,7 +71,7 @@ void DualScreenHUD_DrawBackground(Gfx** gfxp) {
 
             gDPPipeSync(gfx++);
             gDPSetPrimColor(gfx++, 0, 0, kRowTint[row][0], kRowTint[row][1], kRowTint[row][2], 255);
-            gDPLoadTextureBlock(gfx++, sDuoBackgroundTiles[col * 5 + row], G_IM_FMT_IA, G_IM_SIZ_8b, 80, 32, 0,
+            gDPLoadTextureBlock(gfx++, tiles[col * 5 + row], G_IM_FMT_IA, G_IM_SIZ_8b, 80, 32, 0,
                                 G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
                                 G_TX_NOLOD, G_TX_NOLOD);
             gSPTextureRectangle(gfx++, xl, yl, xh, yh, G_TX_RENDERTILE, 0, 0, 768, 683);
@@ -70,8 +80,12 @@ void DualScreenHUD_DrawBackground(Gfx** gfxp) {
 
     *gfxp = gfx;
 
-    // Hide the page title ("SELECT ITEM") while keeping the frame visible.
-    DualScreenHUD_DrawDarkPanel(gfxp, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT / 5 - 1, 200);
+    if (questPage) {
+        DuoQuestPage_Draw(gfxp);
+    } else {
+        // Hide the page title ("SELECT ITEM") while keeping the frame visible.
+        DualScreenHUD_DrawDarkPanel(gfxp, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT / 5 - 1, 200);
+    }
 }
 
 void DualScreenHUD_DrawHudOnMainScreen(Gfx** gfxp, s32 hudFrameBuffer) {
@@ -111,6 +125,9 @@ void DualScreenHUD_DrawHudOnMainScreen(Gfx** gfxp, s32 hudFrameBuffer) {
 }
 
 void DualScreenHUD_DrawBottomScreenExtras(Gfx** gfxp) {
+    if (DualScreenHUD_GetBottomPage() != DUO_PAGE_CHECKLIST) {
+        return;
+    }
     // Dark backing behind the checklist rows (text rows 9-24 of the 8x8 grid) so it stays readable over the
     // background panel.
     DualScreenHUD_DrawDarkPanel(gfxp, 4, 9 * 8 - 2, SCREEN_WIDTH - 5, 25 * 8 + 1, 190);

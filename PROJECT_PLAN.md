@@ -138,6 +138,22 @@ See section 6.
 - Settings-menu toggles for tracker options.
 - Keep all changes an isolated patch for easy rebasing.
 
+### Build-chunk workflow (DECIDED with the user, 2026-11-30)
+Work goes in small chunks. Each chunk ends in an APK the user installs on the Duo. Every chunk follows these steps:
+1. **Plan.** Read the user's request and investigate. Post a short plan (plan mode) and wait for the user's OK.
+2. **Build autonomously.** After the OK, make the recommended decisions without asking. Implement, commit,
+   and push to `android-duo` without asking again before each push. GitHub Actions
+   (`.github/workflows/duo-build.yml`) builds and signs the APK.
+3. **Release.** Every build is its own GitHub release with patch notes compared to the previous build:
+   - Bump `duo-release/VERSION` and rewrite `duo-release/NOTES.md` before pushing. The workflow creates the
+     release from them, and also refreshes the rolling `latest-duo` pre-release.
+   - Versioning: bug-fix/polish rounds bump the patch number (0.3.1, 0.3.2). A round that adds a new plan
+     feature bumps the minor number (0.4.0). The user may name the version instead.
+4. **CI failures.** Read the log, fix the problem, and push again until the build is green. Only a green
+   build gets a release. Tell the user what went wrong.
+5. **Report.** Give the release link, a summary of the patch notes, the decisions made on the user's behalf,
+   and a test checklist for the Duo. Then wait for the user's device feedback before the next chunk.
+
 ---
 
 ## 5. Rendering and asset strategy

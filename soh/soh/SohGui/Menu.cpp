@@ -18,6 +18,14 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
+// Duo build: let controller (D-pad) navigation move freely between the menu's panels (tab bar, sidebar,
+// settings columns) instead of having to enter/leave each panel with A/B.
+#ifdef __ANDROID__
+#define DUO_MENU_NAV_FLAT ImGuiChildFlags_NavFlattened
+#else
+#define DUO_MENU_NAV_FLAT ImGuiChildFlags_None
+#endif
+
 std::vector<ImVec2> windowTypeSizes = { {} };
 
 extern std::unordered_map<s16, const char*> warpPointSceneList;
@@ -215,7 +223,7 @@ uint32_t Menu::DrawSearchResults(std::string& menuSearchText) {
     ImGui::SetNextWindowSizeConstraints({ ImGui::GetContentRegionAvail().x / 2, 0 },
                                         { ImGui::GetContentRegionAvail().x / 2, ImGui::GetContentRegionAvail().y });
     if (ImGui::BeginChild("Search Results Col 1", { ImGui::GetContentRegionAvail().x / 2, 0 },
-                          ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoTitleBar)) {
+                          ImGuiChildFlags_AutoResizeY | DUO_MENU_NAV_FLAT, ImGuiWindowFlags_NoTitleBar)) {
         for (auto& menuLabel : menuOrder) {
             auto& menuEntry = menuEntries.at(menuLabel);
             for (auto& sidebarLabel : menuEntry.sidebarOrder) {
@@ -584,7 +592,36 @@ void Menu::Draw() {
     }
 #ifdef __ANDROID__
     // Duo build: draw the menu on the bottom screen when one is attached.
-    if (DuoBottomMenu_Draw([this]() { DrawElement(); })) {
+    DuoBottomMenuHooks duoHooks;
+    duoHooks.draw = [this]() { DrawElement(); };
+    duoHooks.close = [this]() { ToggleVisibility(); };
+    // Controller shortcuts: step the top tab (L/R) or the sidebar section (L2/R2) by +/-1.
+    duoHooks.step = [this](int headerStep, int sidebarStep) {
+        const char* headerCvar = CVAR_SETTING("Menu.ActiveHeader");
+        if (headerStep != 0 && !menuOrder.empty()) {
+            const int count = (int)menuOrder.size();
+            auto it = std::find(menuOrder.begin(), menuOrder.end(), std::string(CVarGetString(headerCvar, "Settings")));
+            int index = it == menuOrder.end() ? 0 : (int)(it - menuOrder.begin());
+            index = ((index + headerStep) % count + count) % count;
+            CVarSetString(headerCvar, menuOrder[index].c_str());
+            menuSearch.Clear();
+        }
+        std::string header = CVarGetString(headerCvar, "Settings");
+        if (sidebarStep != 0 && menuEntries.contains(header)) {
+            auto& entry = menuEntries.at(header);
+            if (!entry.sidebarOrder.empty()) {
+                const int count = (int)entry.sidebarOrder.size();
+                auto it = std::find(entry.sidebarOrder.begin(), entry.sidebarOrder.end(),
+                                    std::string(CVarGetString(entry.sidebarCvar, "")));
+                int index = it == entry.sidebarOrder.end() ? 0 : (int)(it - entry.sidebarOrder.begin());
+                index = ((index + sidebarStep) % count + count) % count;
+                CVarSetString(entry.sidebarCvar, entry.sidebarOrder[index].c_str());
+                menuSearch.Clear();
+            }
+        }
+        CVarSave();
+    };
+    if (DuoBottomMenu_Draw(duoHooks)) {
         SyncVisibilityConsoleVariable();
         return;
     }
@@ -712,7 +749,8 @@ void Menu::DrawElement() {
     pos += window->WorkRect.GetSize() / 2 - menuSize / 2;
     ImGui::SetNextWindowPos(pos);
     ImGui::BeginChild("Menu Block", menuSize,
-                      ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
+                      ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize |
+                          DUO_MENU_NAV_FLAT,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar);
 
     std::unordered_map<std::string, SidebarEntry>* sidebar = nullptr;
@@ -730,7 +768,8 @@ void Menu::DrawElement() {
     }
     bool autoFocus = CVarGetInteger(CVAR_SETTING("Menu.SearchAutofocus"), 0);
     ImGui::BeginChild("Header Selection", headerSelSize,
-                      ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
+                      ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize |
+                          DUO_MENU_NAV_FLAT,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_HorizontalScrollbar);
     uint8_t curIndex = 0;
     for (auto& label : menuOrder) {
@@ -866,7 +905,8 @@ void Menu::DrawElement() {
     float topY = pos.y;
     ImGui::SetNextWindowSizeConstraints({ sidebarWidth, 0 }, { sidebarWidth, columnHeight });
     ImGui::BeginChild((menuEntries.at(headerIndex).label + " Section").c_str(), { sidebarWidth, columnHeight * 3 },
-                      ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize, ImGuiWindowFlags_NoTitleBar);
+                      ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize | DUO_MENU_NAV_FLAT,
+                      ImGuiWindowFlags_NoTitleBar);
     for (auto& sidebarLabel : menuEntries.at(headerIndex).sidebarOrder) {
         std::string nextIndex = "";
         UIWidgets::PushStyleButton(menuThemeIndex);
@@ -909,7 +949,7 @@ void Menu::DrawElement() {
     if (!useColumns || (headerSearch && menuSearchText.length() > 0)) {
         ImGui::SameLine();
         ImGui::SetNextWindowSizeConstraints({ sectionWidth, 0 }, { sectionWidth, columnHeight });
-        ImGui::BeginChild(sectionMenuId.c_str(), { sectionWidth, windowHeight * 4 }, ImGuiChildFlags_AutoResizeY,
+        ImGui::BeginChild(sectionMenuId.c_str(), { sectionWidth, windowHeight * 4 }, ImGuiChildFlags_AutoResizeY | DUO_MENU_NAV_FLAT,
                           ImGuiWindowFlags_NoTitleBar);
     }
     if (headerSearch && menuSearchText.length() > 0) {
@@ -946,7 +986,7 @@ void Menu::DrawElement() {
             std::string sectionId = spdlog::fmt_lib::format("{} Column {}", sectionMenuId, i);
             if (useColumns) {
                 ImGui::SetNextWindowSizeConstraints({ columnWidth, 0 }, { columnWidth, columnHeight });
-                ImGui::BeginChild(sectionId.c_str(), { columnWidth, windowHeight * 4 }, ImGuiChildFlags_AutoResizeY,
+                ImGui::BeginChild(sectionId.c_str(), { columnWidth, windowHeight * 4 }, ImGuiChildFlags_AutoResizeY | DUO_MENU_NAV_FLAT,
                                   ImGuiWindowFlags_NoTitleBar);
             }
             // for (auto& entryName : sidebar->at(sectionIndex).sidebarOrder) {
