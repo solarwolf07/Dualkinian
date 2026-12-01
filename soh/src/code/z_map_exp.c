@@ -10,6 +10,7 @@
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/savestate_serialize.h"
+#include "soh/Enhancements/DualScreenHUD/DualScreenHUD.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
 MapData* gMapData;
@@ -863,7 +864,7 @@ void Minimap_Draw(PlayState* play) {
                             sValue = 96 << 5;
                         }
 
-                        gSPWideTextureRectangle(OVERLAY_DISP++, dgnMiniMapX << 2, dgnMiniMapY << 2,
+                        DUO_MINIMAP_TEXRECT(OVERLAY_DISP++, dgnMiniMapX << 2, dgnMiniMapY << 2,
                                                 (dgnMiniMapX + 96) << 2, (dgnMiniMapY + 85) << 2, G_TX_RENDERTILE,
                                                 sValue, 0, 1 << 10, 1 << 10);
                     }
@@ -951,7 +952,7 @@ void Minimap_Draw(PlayState* play) {
                         sValue = gMapData->owMinimapWidth[mapIndex] << 5;
                     }
 
-                    gSPWideTextureRectangle(OVERLAY_DISP++, oWMiniMapX << 2, oWMiniMapY << 2,
+                    DUO_MINIMAP_TEXRECT(OVERLAY_DISP++, oWMiniMapX << 2, oWMiniMapY << 2,
                                             (oWMiniMapX + gMapData->owMinimapWidth[mapIndex]) << 2,
                                             (oWMiniMapY + gMapData->owMinimapHeight[mapIndex]) << 2, G_TX_RENDERTILE,
                                             sValue, 0, 1 << 10, 1 << 10);
@@ -1024,7 +1025,7 @@ void Minimap_Draw(PlayState* play) {
                                                 iconSize, iconSize, 0, G_TX_NOMIRROR | G_TX_WRAP,
                                                 G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
                                                 G_TX_NOLOD);
-                            gSPWideTextureRectangle(OVERLAY_DISP++, entranceX << 2, entranceY << 2,
+                            DUO_MINIMAP_TEXRECT(OVERLAY_DISP++, entranceX << 2, entranceY << 2,
                                                     (entranceX + iconSize) << 2, (entranceY + iconSize) << 2,
                                                     G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
                         }
@@ -1060,7 +1061,7 @@ void Minimap_Draw(PlayState* play) {
                         gDPLoadTextureBlock(OVERLAY_DISP++, gMapDungeonEntranceIconTex, G_IM_FMT_RGBA, G_IM_SIZ_16b,
                                             iconSize, iconSize, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP,
                                             G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-                        gSPWideTextureRectangle(OVERLAY_DISP++, entranceX << 2, entranceY << 2,
+                        DUO_MINIMAP_TEXRECT(OVERLAY_DISP++, entranceX << 2, entranceY << 2,
                                                 (entranceX + iconSize) << 2, (entranceY + iconSize) << 2,
                                                 G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
                     }

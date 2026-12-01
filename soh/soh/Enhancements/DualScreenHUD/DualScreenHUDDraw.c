@@ -109,9 +109,14 @@ void DualScreenHUD_DrawTexture(Gfx** gfxp, const void* tex, int32_t fmt, int32_t
     *gfxp = gfx;
 }
 
-void DualScreenHUD_DrawPausePanel(Gfx** gfxp, int32_t panel) {
+void DualScreenHUD_DrawPausePanel(Gfx** gfxp, int32_t panel, uint8_t plainTitle) {
     // Each tile is drawn as vertical slices so the tint can fade across it (texture rectangles take one colour).
     enum { SLICES = 10, TEXELS_PER_SLICE = 80 / SLICES };
+    // plainTitle: the name plate's lettering (e.g. "MAP") lies in slices 2..7 of the top-middle tile, above the
+    // stone bar's bottom edge (texel row 20 = 30px down). Those slices are drawn from row 20 down from their own
+    // tile, and above it from the same spot of the top-left tile, which there is plain stone with the same bar
+    // edges (the frame's shape is the same along the whole top bar).
+    enum { TITLE_FIRST_SLICE = 2, TITLE_LAST_SLICE = SLICES - 3, TITLE_TEXEL_ROWS = 20 };
     Gfx* gfx = *gfxp;
     Color_RGBA8 colors[4];
     s32 i;
@@ -149,17 +154,41 @@ void DualScreenHUD_DrawPausePanel(Gfx** gfxp, int32_t panel) {
             gDPLoadTextureBlock(gfx++, sDuoPanelTiles[panel][col * 5 + row], G_IM_FMT_IA, G_IM_SIZ_8b, 80, 32, 0,
                                 G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
                                 G_TX_NOLOD, G_TX_NOLOD);
-            for (k = 0; k < SLICES; k++) {
-                s32 sxl = xl + ((xh - xl) * k) / SLICES;
-                s32 sxh = xl + ((xh - xl) * (k + 1)) / SLICES;
-                // Tint at the slice's centre, interpolated across the column.
-                s32 u = (2 * k + 1) * 256 / (2 * SLICES); // 0..256
-                u8 r = (u8)(left.r + ((right.r - left.r) * u) / 256);
-                u8 g = (u8)(left.g + ((right.g - left.g) * u) / 256);
-                u8 b = (u8)(left.b + ((right.b - left.b) * u) / 256);
-                gDPSetPrimColor(gfx++, 0, 0, r, g, b, 255);
-                gSPTextureRectangle(gfx++, sxl, yl, sxh, yh, G_TX_RENDERTILE, (k * TEXELS_PER_SLICE) << 5, 0, 768,
-                                    683);
+            const s32 titleTile = plainTitle && col == 1 && row == 0;
+            const s32 splitY = yl + TITLE_TEXEL_ROWS * 6; // 1.5px per texel row, in 10.2 fixed point
+            s32 pass;
+            for (pass = 0; pass < (titleTile ? 2 : 1); pass++) {
+                if (pass == 1) {
+                    gDPPipeSync(gfx++);
+                    gDPLoadTextureBlock(gfx++, sDuoPanelTiles[panel][0], G_IM_FMT_IA, G_IM_SIZ_8b, 80, 32, 0,
+                                        G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK,
+                                        G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+                }
+                for (k = 0; k < SLICES; k++) {
+                    const s32 inTitle = titleTile && k >= TITLE_FIRST_SLICE && k <= TITLE_LAST_SLICE;
+                    s32 sxl = xl + ((xh - xl) * k) / SLICES;
+                    s32 sxh = xl + ((xh - xl) * (k + 1)) / SLICES;
+                    s32 syl = yl;
+                    s32 syh = yh;
+                    s32 t = 0;
+                    if (pass == 1 && !inTitle) {
+                        continue;
+                    }
+                    if (inTitle && pass == 0) {
+                        syl = splitY;
+                        t = TITLE_TEXEL_ROWS << 5;
+                    } else if (inTitle) {
+                        syh = splitY;
+                    }
+                    // Tint at the slice's centre, interpolated across the column.
+                    s32 u = (2 * k + 1) * 256 / (2 * SLICES); // 0..256
+                    u8 r = (u8)(left.r + ((right.r - left.r) * u) / 256);
+                    u8 g = (u8)(left.g + ((right.g - left.g) * u) / 256);
+                    u8 b = (u8)(left.b + ((right.b - left.b) * u) / 256);
+                    gDPSetPrimColor(gfx++, 0, 0, r, g, b, 255);
+                    gSPTextureRectangle(gfx++, sxl, syl, sxh, syh, G_TX_RENDERTILE, (k * TEXELS_PER_SLICE) << 5, t,
+                                        768, 683);
+                }
             }
         }
     }

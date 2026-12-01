@@ -48,8 +48,16 @@ constexpr float kLeftSideX0 = 3.0f;
 constexpr float kRightSideX0 = 320.0f - 3.0f - kSideW;
 constexpr float kSideHitPad = 10.0f;
 
-// Map page.
-constexpr float kMapCenterY = 104.0f;
+// Map page. The area name is centred in the Map panel's top stone bar (y 0..30, where the panel's own "MAP"
+// lettering was). The minimap is zoomed to fit, and centred in, the box below: the panel's black window
+// (about x 15..304, y 30..224) minus the side page buttons and the touch item buttons.
+constexpr float kTitleBarH = 30.0f;
+constexpr float kMapBoxX0 = 36.0f, kMapBoxX1 = 284.0f;
+constexpr float kMapBoxY0 = 34.0f;
+constexpr float kMapBoxY1Full = 178.0f;    // above the Full layout's buttons (top of the C-down circle: 181)
+constexpr float kMapBoxY1Compact = 208.0f; // above the Compact layout's row (circle tops: 211)
+constexpr float kMapBoxY1None = 220.0f;
+constexpr float kMapMaxZoom = 2.0f;
 
 // Touch item buttons (C-buttons, Ocarina, Boots), shown on the Map and Checklist pages in one of two layouts
 // chosen per page in Settings > Dual Screen. DuoChecklistPage.cpp ends its list above them (ListBottom()).
@@ -282,9 +290,11 @@ void DrawItemButtons(Gfx** gfxp, const ButtonLayout* layout) {
     DuoText_Flush(gfxp, texts);
 }
 
-// Draws the minimap centred on the page by pointing SoH's own minimap position options at the centre for
-// this one call (restored right after).
-void DrawCenteredMinimap(PlayState* play) {
+// Draws the minimap zoomed and centred in the map box. SoH's own minimap position options are pointed at the
+// spot for this one call (restored right after); gDuoMinimapZoom scales the map, entrance icons and chest marks
+// (DUO_MINIMAP_TEXRECT in z_map_exp.c / z_map_mark.c) about the screen centre, and a zoomed projection matrix
+// scales the compass arrows (3D models drawn in the interface's centre-origin ortho view) the same way.
+void DrawCenteredMinimap(PlayState* play, Gfx** gfxp) {
     const int posType = CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), ORIGINAL_LOCATION);
     if (posType == HIDDEN || !DualScreenHUD_MinimapOnBottom()) {
         return;
@@ -340,6 +350,29 @@ void DrawCenteredMinimap(PlayState* play) {
             break; // no minimap here; Minimap_Draw still runs for its L-button toggle
     }
 
+    // Zoom to fit the box, then find where the unzoomed map must sit so that zooming about the screen centre
+    // (160,120) puts its centre at the box centre: zoomed = 160 + zoom * (unzoomed - 160).
+    float boxY1 = kMapBoxY1None;
+    if (const ButtonLayout* layout = PageLayout(PAGE_MAP)) {
+        boxY1 = (layout == &kFullLayout) ? kMapBoxY1Full : kMapBoxY1Compact;
+    }
+    float zoom = 1.0f;
+    if (width > 0 && height > 0) {
+        zoom = std::min({ (kMapBoxX1 - kMapBoxX0) / width, (boxY1 - kMapBoxY0) / height, kMapMaxZoom });
+        zoom = std::max(zoom, 1.0f);
+    }
+    const float boxCenterX = (kMapBoxX0 + kMapBoxX1) / 2.0f;
+    const float boxCenterY = (kMapBoxY0 + boxY1) / 2.0f;
+    const int mapX = (int)std::lround(160.0f + (boxCenterX - 160.0f) / zoom - width / 2.0f);
+    const int mapY = (int)std::lround(120.0f + (boxCenterY - 120.0f) / zoom - height / 2.0f);
+
+    // Zoomed copy of the interface's ortho projection (func_800AB2C4 in z_view.c), for the compass arrows.
+    View* view = &play->interfaceCtx.view;
+    Mtx* zoomedProjection = (Mtx*)Graph_Alloc(play->state.gfxCtx, sizeof(Mtx));
+    guOrtho(zoomedProjection, -160.0f / zoom, 160.0f / zoom, -120.0f / zoom, 120.0f / zoom, -30, view->zFar,
+            view->scale);
+    gSPMatrix((*gfxp)++, zoomedProjection, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
+
     // ANCHOR_LEFT, not ANCHOR_NONE: with ANCHOR_LEFT, Minimap_Draw and Minimap_DrawCompassIcons (z_map_exp.c) all
     // treat PosX/PosY as an offset from the map's original position, so the map, entrance markers and compass
     // arrows move together. (ANCHOR_NONE uses PosX as an absolute X for the map only, which leaves the arrows
@@ -349,9 +382,14 @@ void DrawCenteredMinimap(PlayState* play) {
     const int savedMargins = CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0);
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), ANCHOR_LEFT);
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0);
-    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 160 - width / 2 - baseX);
-    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), (int)kMapCenterY - height / 2 - baseY);
+    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), mapX - baseX);
+    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), mapY - baseY);
+    gDuoMinimapZoom = zoom;
     Minimap_Draw(play);
+    gDuoMinimapZoom = 1.0f;
+    if (view->projectionPtr != nullptr) { // set by Interface_Draw this frame (func_8008A994)
+        gSPMatrix((*gfxp)++, view->projectionPtr, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
+    }
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), posType);
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), savedMargins);
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), savedX);
@@ -364,13 +402,15 @@ void DrawMapPage(PlayState* play, Gfx** gfxp) {
     std::string area = DuoChecklist_CurrentAreaName();
     if (!area.empty()) {
         const float scale = 0.85f;
-        float width = std::min(DuoText_Width(area, scale), 240.0f);
-        texts.push_back({ 160.0f - width / 2.0f, 8.0f, scale, area, 255, 255, 255, 280.0f });
+        // 16px glyph cells; the letters sit slightly high in the cell, hence the +1.
+        float width = std::min(DuoText_Width(area, scale), 270.0f);
+        const float y = (kTitleBarH - 16.0f * scale) / 2.0f + 1.0f;
+        texts.push_back({ 160.0f - width / 2.0f, y, scale, area, 255, 255, 255, 160.0f + width / 2.0f + 1.0f });
     }
     DuoText_Flush(gfxp, texts);
     texts.clear();
 
-    DrawCenteredMinimap(play); // writes to OVERLAY_DISP, which is *gfxp
+    DrawCenteredMinimap(play, gfxp); // Minimap_Draw writes to OVERLAY_DISP, which is *gfxp
 
     DrawItemButtons(gfxp, PageLayout(PAGE_MAP));
 }
@@ -603,6 +643,8 @@ void RegisterDuoBottomScreen() {
 
 } // namespace
 
+float gDuoMinimapZoom = 1.0f;
+
 static RegisterShipInitFunc initFunc(RegisterDuoBottomScreen);
 
 extern "C" void DuoBottomScreen_Draw(PlayState* play, Gfx** gfxp) {
@@ -611,14 +653,15 @@ extern "C" void DuoBottomScreen_Draw(PlayState* play, Gfx** gfxp) {
     }
     HandleTouch(play);
 
-    // Backdrop: the matching pause-screen page (dark base first, as the panel art is translucent). On the pages
-    // with their own title bar, a dark band over the top row hides the panel's name plate (e.g. "SELECT ITEM").
+    // Backdrop: the matching pause-screen page (dark base first, as the panel art is translucent). The Map page
+    // covers the panel's "MAP" lettering with plain stone and puts the area name there instead. On the other
+    // pages with their own title bar, a dark band over the top row hides the name plate (e.g. "SELECT ITEM").
     static const int32_t kPagePanel[PAGE_COUNT] = { DUO_PANEL_MAP, DUO_PANEL_SELECT_ITEM, DUO_PANEL_QUEST,
                                                     DUO_PANEL_EQUIPMENT };
     const int page = CurrentPage();
     DualScreenHUD_DrawRect(gfxp, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 0, 255);
-    DualScreenHUD_DrawPausePanel(gfxp, kPagePanel[page]);
-    if (page != PAGE_QUEST) {
+    DualScreenHUD_DrawPausePanel(gfxp, kPagePanel[page], page == PAGE_MAP);
+    if (page != PAGE_QUEST && page != PAGE_MAP) {
         DualScreenHUD_DrawRect(gfxp, 0, 0, SCREEN_WIDTH, 26, 0, 0, 0, 170);
     }
 

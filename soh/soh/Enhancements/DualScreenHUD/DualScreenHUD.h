@@ -39,6 +39,31 @@ void DualScreenHUD_ShowMenuTextureThisFrame(uint32_t glTexture);
 // Duo build: true when the minimap is shown on the bottom screen (and so skipped in Interface_Draw).
 uint8_t DualScreenHUD_MinimapOnBottom(void);
 
+// Duo build: minimap zoom. DuoBottomScreen.cpp sets this above 1 only while it draws the bottom-screen minimap,
+// and restores 1 right after. z_map_exp.c and z_map_mark.c draw the minimap's rectangles (map, entrance icons,
+// chest/boss marks) with DUO_MINIMAP_TEXRECT, which scales each one about the screen centre (160,120) by this
+// zoom; the compass arrows are scaled the same way by a zoomed projection matrix. At zoom 1 the macro is
+// exactly gSPWideTextureRectangle.
+extern float gDuoMinimapZoom;
+
+static inline int32_t DuoMinimap_ZoomCoord(int32_t v, int32_t centre) {
+    const float r = (float)centre + (float)(v - centre) * gDuoMinimapZoom;
+    return (int32_t)(r >= 0.0f ? r + 0.5f : r - 0.5f);
+}
+
+// Coordinates are 10.2 fixed point (screen centre = 640,480); dsdx/dtdy shrink so the texture stretches.
+#define DUO_MINIMAP_TEXRECT(pkt, xl, yl, xh, yh, tile, s, t, dsdx, dtdy)                                           \
+    do {                                                                                                         \
+        if (gDuoMinimapZoom == 1.0f) {                                                                           \
+            gSPWideTextureRectangle(pkt, xl, yl, xh, yh, tile, s, t, dsdx, dtdy);                               \
+        } else {                                                                                                 \
+            gSPWideTextureRectangle(pkt, DuoMinimap_ZoomCoord((xl), 640), DuoMinimap_ZoomCoord((yl), 480),       \
+                                    DuoMinimap_ZoomCoord((xh), 640), DuoMinimap_ZoomCoord((yh), 480), tile, s, t, \
+                                    (int32_t)((float)(dsdx) / gDuoMinimapZoom + 0.5f),                          \
+                                    (int32_t)((float)(dtdy) / gDuoMinimapZoom + 0.5f));                         \
+        }                                                                                                        \
+    } while (0)
+
 struct PlayState;
 
 // Duo build: draws the bottom screen (current page, page-swap buttons) into the bottom-screen framebuffer
@@ -50,9 +75,10 @@ void DuoBottomScreen_Draw(struct PlayState* play, Gfx** gfxp);
 void DualScreenHUD_DrawRect(Gfx** gfxp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t r, uint8_t g,
                             uint8_t b, uint8_t a);
 // A pause-screen page's panel (game textures, tinted with that page's colours from the Cosmetics Editor),
-// stretched over the whole buffer.
+// stretched over the whole buffer. With plainTitle, the middle of the top bar (the name plate's lettering) is
+// drawn with plain stone instead; this covers short names like "MAP" only.
 enum DuoPausePanel { DUO_PANEL_SELECT_ITEM, DUO_PANEL_EQUIPMENT, DUO_PANEL_MAP, DUO_PANEL_QUEST, DUO_PANEL_COUNT };
-void DualScreenHUD_DrawPausePanel(Gfx** gfxp, int32_t panel);
+void DualScreenHUD_DrawPausePanel(Gfx** gfxp, int32_t panel, uint8_t plainTitle);
 // Quest Status page contents (medallions, stones, songs, ...), drawn over the quest panel. DuoQuestPage.c.
 void DuoQuestPage_Draw(Gfx** gfxp);
 // Draws the loaded-by-path texture `tex` (format/size given) stretched into [x0,x1)x[y0,y1), tinted by

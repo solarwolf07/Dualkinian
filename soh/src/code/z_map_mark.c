@@ -5,6 +5,7 @@
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "soh/Enhancements/savestate_serialize.h"
+#include "soh/Enhancements/DualScreenHUD/DualScreenHUD.h"
 
 typedef struct {
     /* 0x00 */ void* texture;
@@ -201,7 +202,7 @@ void MapMark_DrawForDungeon(PlayState* play) {
                                     markInfo->textureWidth, markInfo->textureHeight, 0, G_TX_NOMIRROR | G_TX_WRAP,
                                     G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
                 // Changed to a Wide texture to support Left anchor.
-                gSPWideTextureRectangle(OVERLAY_DISP++, rectLeft << 2, rectTop << 2, rectLeft + width << 2,
+                DUO_MINIMAP_TEXRECT(OVERLAY_DISP++, rectLeft << 2, rectTop << 2, rectLeft + width << 2,
                                         rectTop + height << 2, G_TX_RENDERTILE, 0, 0, width_factor, height_factor);
             }
 
