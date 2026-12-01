@@ -71,19 +71,14 @@ void DuoText_Flush(Gfx** gfxp, const std::vector<DuoText>& texts, float clipTop,
         return;
     }
     if (UseGameFont()) {
+        // Clipped per glyph in software; see DuoFont_Draw.
         DuoFont_Begin(gfxp);
-        Gfx* gfx = *gfxp;
-        gDPSetScissor(gfx++, G_SC_NON_INTERLACE, 0, (s32)clipTop, SCREEN_WIDTH, (s32)clipBottom);
-        *gfxp = gfx;
         for (const DuoText& t : texts) {
-            if (t.y + 16.0f * t.scale < clipTop || t.y > clipBottom) {
+            if (t.y + 16.0f * t.scale + 1.0f < clipTop || t.y > clipBottom) {
                 continue;
             }
-            DuoFont_Draw(gfxp, t.x, t.y, t.scale, t.text.c_str(), t.r, t.g, t.b, t.maxX);
+            DuoFont_Draw(gfxp, t.x, t.y, t.scale, t.text.c_str(), t.r, t.g, t.b, t.maxX, clipTop, clipBottom);
         }
-        gfx = *gfxp;
-        gDPSetScissor(gfx++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-        *gfxp = gfx;
         return;
     }
     // Plain 8x8 debug font: fixed size; rows that don't fit the clip range are skipped.
@@ -512,6 +507,7 @@ void DrawList(Gfx** gfxp) {
     const bool logicOnly = CVarGetInteger(CVAR_ENHANCEMENT("DuoChecklistLogicOnly"), 0) != 0;
 
     const float rowScale = RowScale();
+    const float scroll = std::round(sListScroll); // whole pixels, so text and stripes move together
     const float rowHeight = std::max(DuoText_LineHeight(rowScale), 9.0f) + 2.0f;
     const float markColumn = kLeft + 3.0f;
     const float nameColumn = markColumn + 12.0f;
@@ -543,7 +539,7 @@ void DrawList(Gfx** gfxp) {
         if (logicOnly && !inLogic) {
             continue;
         }
-        float y = kListTop + rows * rowHeight - sListScroll;
+        float y = std::round(kListTop + rows * rowHeight - scroll);
         if (y + rowHeight > kListTop && y < listBottom) {
             if (rows % 2 == 1) {
                 s32 y0 = (s32)std::max(y - 1.0f, kListTop);
@@ -607,7 +603,7 @@ void DrawGrid(Gfx** gfxp) {
     for (int i = 0; i < count; i++) {
         RandomizerCheckArea area = sAreas[i];
         float x0 = kLeft + (i % kGridColumns) * (kTileW + kTileGap);
-        float y0 = gridTop + (i / kGridColumns) * (kTileH + kTileGap) - sGridScroll;
+        float y0 = gridTop + (i / kGridColumns) * (kTileH + kTileGap) - std::round(sGridScroll);
         if (y0 + kTileH < gridTop || y0 > gridBottom) {
             continue;
         }

@@ -14,8 +14,11 @@ extern "C" {
 void DuoFont_Begin(Gfx** gfxp);
 
 // Draws `text` with a drop shadow, its top-left at (x, y). Characters that would end past `maxX` are not
-// drawn. Returns the x position after the last character drawn.
-f32 DuoFont_Draw(Gfx** gfxp, f32 x, f32 y, f32 scale, const char* text, u8 r, u8 g, u8 b, f32 maxX);
+// drawn. Glyphs are clipped to rows [clipTop, clipBottom) in software (no RDP scissor: on the bottom-screen
+// framebuffer the renderer places scissors differently from the drawing). Returns the x position after the
+// last character drawn.
+f32 DuoFont_Draw(Gfx** gfxp, f32 x, f32 y, f32 scale, const char* text, u8 r, u8 g, u8 b, f32 maxX, f32 clipTop,
+                 f32 clipBottom);
 
 // Width of `text` at `scale`, in native pixels.
 f32 DuoFont_Width(const char* text, f32 scale);

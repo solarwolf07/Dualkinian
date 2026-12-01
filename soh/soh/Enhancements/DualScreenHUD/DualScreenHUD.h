@@ -49,8 +49,10 @@ void DuoBottomScreen_Draw(struct PlayState* play, Gfx** gfxp);
 // Translucent (or, with alpha 255, solid) rectangle in the given colour.
 void DualScreenHUD_DrawRect(Gfx** gfxp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t r, uint8_t g,
                             uint8_t b, uint8_t a);
-// The pause screen's "Quest Status" panel (game textures), stretched over the whole buffer.
-void DualScreenHUD_DrawQuestPanel(Gfx** gfxp);
+// A pause-screen page's panel (game textures, tinted with that page's colours from the Cosmetics Editor),
+// stretched over the whole buffer.
+enum DuoPausePanel { DUO_PANEL_SELECT_ITEM, DUO_PANEL_EQUIPMENT, DUO_PANEL_MAP, DUO_PANEL_QUEST, DUO_PANEL_COUNT };
+void DualScreenHUD_DrawPausePanel(Gfx** gfxp, int32_t panel);
 // Quest Status page contents (medallions, stones, songs, ...), drawn over the quest panel. DuoQuestPage.c.
 void DuoQuestPage_Draw(Gfx** gfxp);
 // Draws the loaded-by-path texture `tex` (format/size given) stretched into [x0,x1)x[y0,y1), tinted by

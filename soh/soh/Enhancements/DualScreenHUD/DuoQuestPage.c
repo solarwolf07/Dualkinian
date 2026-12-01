@@ -1,6 +1,6 @@
 // Duo build: contents of the bottom screen's Quest Status page: the quest items the player owns
 // (medallions, spiritual stones, songs, Stone of Agony, Gerudo Card, Gold Skulltula count, heart pieces),
-// drawn over the stretched "Quest Status" panel (DualScreenHUD_DrawQuestPanel) on the bottom screen.
+// drawn over the stretched "Quest Status" panel (DualScreenHUD_DrawPausePanel) on the bottom screen.
 //
 // Positions and colours follow the game's own pause screen (KaleidoScope_InitVertices in
 // z_kaleido_scope_PAL.c and KaleidoScope_DrawQuestStatus in z_kaleido_collect.c), mapped from the pause

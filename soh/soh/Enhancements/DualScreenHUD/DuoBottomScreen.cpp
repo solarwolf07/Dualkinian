@@ -283,7 +283,7 @@ void DrawItemButtons(Gfx** gfxp, const ButtonLayout* layout) {
 }
 
 // Draws the minimap centred on the page by pointing SoH's own minimap position options at the centre for
-// this one call (restored right after), so the map, compass and entrance markers all move together.
+// this one call (restored right after).
 void DrawCenteredMinimap(PlayState* play) {
     const int posType = CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), ORIGINAL_LOCATION);
     if (posType == HIDDEN || !DualScreenHUD_MinimapOnBottom()) {
@@ -291,6 +291,7 @@ void DrawCenteredMinimap(PlayState* play) {
     }
     int width = 0;
     int height = 0;
+    int baseX = 0;
     int baseY = 0;
     switch (play->sceneNum) {
         case SCENE_DEKU_TREE:
@@ -305,6 +306,7 @@ void DrawCenteredMinimap(PlayState* play) {
         case SCENE_ICE_CAVERN:
             width = 96;
             height = 85;
+            baseX = R_DGN_MINIMAP_X;
             baseY = R_DGN_MINIMAP_Y;
             break;
         case SCENE_HYRULE_FIELD:
@@ -331,19 +333,27 @@ void DrawCenteredMinimap(PlayState* play) {
                 width = gMapData->owMinimapWidth[gSaveContext.mapIndex];
                 height = gMapData->owMinimapHeight[gSaveContext.mapIndex];
             }
+            baseX = R_OW_MINIMAP_X;
             baseY = R_OW_MINIMAP_Y;
             break;
         default:
             break; // no minimap here; Minimap_Draw still runs for its L-button toggle
     }
 
+    // ANCHOR_LEFT, not ANCHOR_NONE: with ANCHOR_LEFT, Minimap_Draw and Minimap_DrawCompassIcons (z_map_exp.c) all
+    // treat PosX/PosY as an offset from the map's original position, so the map, entrance markers and compass
+    // arrows move together. (ANCHOR_NONE uses PosX as an absolute X for the map only, which leaves the arrows
+    // off screen.) In the bottom screen's fixed 4:3 pass the left-edge conversion changes nothing.
     const int savedX = CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0);
     const int savedY = CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0);
-    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), ANCHOR_NONE);
-    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 160 - width / 2);
+    const int savedMargins = CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0);
+    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), ANCHOR_LEFT);
+    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0);
+    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 160 - width / 2 - baseX);
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), (int)kMapCenterY - height / 2 - baseY);
     Minimap_Draw(play);
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), posType);
+    CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), savedMargins);
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), savedX);
     CVarSetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), savedY);
 }
@@ -601,10 +611,18 @@ extern "C" void DuoBottomScreen_Draw(PlayState* play, Gfx** gfxp) {
     }
     HandleTouch(play);
 
-    // Plain dark backdrop for now (the panel art was cut until there is a better plan).
-    DualScreenHUD_DrawRect(gfxp, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 12, 16, 28, 255);
+    // Backdrop: the matching pause-screen page (dark base first, as the panel art is translucent). On the pages
+    // with their own title bar, a dark band over the top row hides the panel's name plate (e.g. "SELECT ITEM").
+    static const int32_t kPagePanel[PAGE_COUNT] = { DUO_PANEL_MAP, DUO_PANEL_SELECT_ITEM, DUO_PANEL_QUEST,
+                                                    DUO_PANEL_EQUIPMENT };
+    const int page = CurrentPage();
+    DualScreenHUD_DrawRect(gfxp, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 0, 255);
+    DualScreenHUD_DrawPausePanel(gfxp, kPagePanel[page]);
+    if (page != PAGE_QUEST) {
+        DualScreenHUD_DrawRect(gfxp, 0, 0, SCREEN_WIDTH, 26, 0, 0, 0, 170);
+    }
 
-    switch (CurrentPage()) {
+    switch (page) {
         case PAGE_MAP:
             DrawMapPage(play, gfxp);
             break;
@@ -613,7 +631,6 @@ extern "C" void DuoBottomScreen_Draw(PlayState* play, Gfx** gfxp) {
             DrawItemButtons(gfxp, PageLayout(PAGE_CHECKLIST));
             break;
         case PAGE_QUEST:
-            DualScreenHUD_DrawQuestPanel(gfxp);
             DuoQuestPage_Draw(gfxp);
             break;
         case PAGE_STATS:

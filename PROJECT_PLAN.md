@@ -148,7 +148,13 @@ merged into one build at the user's request).
 - Also added: touch item buttons on the Checklist page; Full / Compact / None
   layout per page. App renamed to "Dualkinian" (display name only; the
   application ID is unchanged so it installs over earlier builds).
-- Still open: texture-pack behaviour for our custom draws (needs a device test).
+- Texture packs: OUT of scope (user decision, 2026-12-01). Not tested or designed for.
+
+**duo-0.6.0:** every bottom-screen page now has the matching pause-screen panel
+as its background (user's choice): Map → pause Map page, Checklist → Select
+Item, Quest Status → Quest Status, Run Stats → Equipment. The panels are tinted
+with SoH's own Cosmetics Editor colours (Kaleido group) and fade left to right
+like the real pause screen.
 
 ### Phase 5: Hint system
 See section 6.
@@ -198,6 +204,8 @@ Work goes in small chunks. Each chunk ends in an APK the user installs on the Du
   markers, item icons, or something else after the audit.
 
 ### Readability with ROM assets and texture packs
+**OUT OF SCOPE (2026-12-01): texture packs are not supported or tested. Kept
+for reference only.**
 Texture packs may replace art with different resolution or contrast.
 - **Separate identity from information.** Game assets provide atmosphere
   (icons, frames, backgrounds, heading font). Critical state (collected,
@@ -308,7 +316,7 @@ The owner scrapped the toggle for now. Design notes retained:
 - [ ] Upstream base version of the dual-screen fork
 - [ ] How current linkzenic/Shipwright-Android is
 - [ ] Existing randomizer tracker exposes per-check state and in-logic data
-- [ ] Texture pack resolution for custom UI draws
+- [-] Texture pack resolution for custom UI draws (OUT of scope)
 - [ ] Whether SoH's logic-trick text can be reused under its own license
 - [ ] Toolchain upgrade needs for a newer base
 
