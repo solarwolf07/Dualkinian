@@ -20,6 +20,10 @@ Functional and interactive lower screen functionality! (Lower screen functionali
 - SoH config on the bottom screen with touch support and finicky controller support
 - Dedicated SoH config tab (Settings > Dual Screen)
 
+## Installation:
+Install the APK and run it. It should show a pop-up asking to generate an OTR file. Click "Yes" and select a .z64 ROM for Ocarina of Time (That you LEGALLY DUMPED YOURSELF!!!)
+This project was tested with the USA 1.0 ROM. For more detailed ROM compatibility, visit the original Ship of Harkinian GitHub page (linked in the credits)
+
 
 
 Claude's credits:
