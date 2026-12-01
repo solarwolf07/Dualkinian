@@ -1,0 +1,3 @@
+This file marks the build in VERSION as an experimental, work-in-progress development test build.
+While it exists, .github/workflows/duo-build.yml publishes the release as a GitHub pre-release with an
+EXPERIMENTAL title. Delete it for normal test builds.

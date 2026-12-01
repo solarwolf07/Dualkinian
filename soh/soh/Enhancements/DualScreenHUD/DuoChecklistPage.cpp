@@ -4,6 +4,8 @@
 //   top bar  : [<]  [areas grid]   Area title   [here]  [>]
 //   counts   : collected/total and how many are in logic
 //   list     : the viewed area's checks (drag to scroll), or the grid of all areas
+//   hints    : tapping a check opens its hint page (EXPERIMENTAL): nudge, approach and solution, revealed one
+//              at a time with a button. Text is in DuoHints.cpp.
 //   buttons  : the touch item buttons (drawn by DuoBottomScreen.cpp) below the list, if enabled
 //
 // Check states use markers drawn from rectangles (our own art, so they work with no game assets and any
@@ -20,6 +22,7 @@
 
 #include "DualScreenHUD.h"
 #include "DuoFontText.h"
+#include "DuoHints.h"
 #include "soh/OTRGlobals.h"
 #include "soh/cvar_prefixes.h"
 #include "soh/ShipInit.hpp"
@@ -264,6 +267,25 @@ RandomizerCheckArea sViewArea = RCAREA_INVALID;    // what the list shows
 bool sGridOpen = false;
 float sListScroll = 0.0f;
 float sGridScroll = 0.0f;
+
+// Hint page (EXPERIMENTAL). Tiers revealed per check are kept until the next save is loaded.
+bool sHintOpen = false;
+RandomizerCheck sHintCheck = RC_UNKNOWN_CHECK;
+float sHintScroll = 0.0f;
+std::map<RandomizerCheck, int> sRevealed; // tiers shown (0..3)
+struct HitBox {
+    float x0, y0, x1, y1;
+};
+HitBox sRevealButton = { 0, 0, 0, 0 }; // last drawn "Show ..." button (empty when none)
+struct RowHit {
+    float y0, y1;
+    RandomizerCheck rc;
+};
+std::vector<RowHit> sRowHits; // list rows as last drawn, for tapping a check
+
+bool HintsEnabled() {
+    return CVarGetInteger(CVAR_ENHANCEMENT("DuoHintsEnabled"), 1) != 0;
+}
 
 // Touch.
 bool sFingerDown = false;
@@ -511,6 +533,9 @@ void DrawList(Gfx** gfxp) {
     const float rowHeight = std::max(DuoText_LineHeight(rowScale), 9.0f) + 2.0f;
     const float markColumn = kLeft + 3.0f;
     const float nameColumn = markColumn + 12.0f;
+    const bool hints = HintsEnabled();
+    const float hintMarkW = hints ? 10.0f : 0.0f; // room for the "?" on rows that have a written hint
+    sRowHits.clear();
     int rows = 0;
     for (RandomizerCheck rc : ordered) {
         Rando::ItemLocation* loc = ctx->GetItemLocation(rc);
@@ -553,9 +578,14 @@ void DrawList(Gfx** gfxp) {
                 DrawGlyph(gfxp, *glyph, (s32)markColumn, gy, mr, mg, mb);
             }
             std::string name = FitText(Rando::StaticData::GetLocation(rc)->GetShortName(), rowScale,
-                                       kRight - 2.0f - nameColumn);
+                                       kRight - 2.0f - nameColumn - hintMarkW);
             float ty = y + (rowHeight - 2.0f - DuoText_LineHeight(rowScale)) / 2.0f;
-            texts.push_back({ nameColumn, ty, rowScale, name, r, g, b, kRight });
+            texts.push_back({ nameColumn, ty, rowScale, name, r, g, b, kRight - hintMarkW });
+            if (hints && DuoHints_Find(rc) != nullptr) {
+                texts.push_back({ kRight - 2.0f - DuoText_Width("?", rowScale), ty, rowScale, "?", 120, 200, 255,
+                                  kRight });
+            }
+            sRowHits.push_back({ std::max(y, kListTop), std::min(y + rowHeight, listBottom), rc });
         }
         rows++;
     }
@@ -653,7 +683,161 @@ void DrawGrid(Gfx** gfxp) {
     DuoText_Flush(gfxp, texts, gridTop, gridBottom);
 }
 
+// Splits `text` into lines that fit `width` at `scale`, breaking at spaces.
+std::vector<std::string> WrapText(const std::string& text, float scale, float width) {
+    std::vector<std::string> lines;
+    std::string line;
+    size_t i = 0;
+    while (i < text.size()) {
+        size_t end = text.find(' ', i);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string word = text.substr(i, end - i);
+        std::string candidate = line.empty() ? word : line + " " + word;
+        if (!line.empty() && DuoText_Width(candidate, scale) > width) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = candidate;
+        }
+        i = end + 1;
+    }
+    if (!line.empty()) {
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+constexpr float kHintTop = 26.0f;
+const char* const kTierNames[3] = { "Nudge", "Approach", "Solution" };
+
+void OpenHint(RandomizerCheck rc) {
+    sHintOpen = true;
+    sHintCheck = rc;
+    sHintScroll = 0.0f;
+}
+
+void DrawHint(Gfx** gfxp) {
+    std::vector<DuoText> texts;
+    const float bottom = ListBottom();
+
+    // Top bar: back arrow and title.
+    DualScreenHUD_DrawRect(gfxp, (s32)kLeft - 2, 0, (s32)kRight + 2, (s32)kBarBottom + 2, 0, 0, 0, 120);
+    DrawButtonBox(gfxp, kPrevX0, kPrevX1, false);
+    DualScreenHUD_DrawTexture(gfxp, gEmptyCLeftArrowTex, G_IM_FMT_IA, G_IM_SIZ_8b, 32, 32, kPrevX0 - 1, kBarTop - 1,
+                              kPrevX1 + 1, kBarBottom + 1, 255, 255, 255, 255);
+    const std::string title = "Hint";
+    const std::string tag = "EXPERIMENTAL";
+    texts.push_back({ 160.0f - DuoText_Width(title, 0.75f) / 2.0f, kBarTop + 1.0f, 0.75f, title, 255, 255, 255,
+                      kRight });
+    texts.push_back({ kRight - 2.0f - DuoText_Width(tag, 0.45f), kBarTop + 4.0f, 0.45f, tag, 255, 150, 60,
+                      kRight });
+    DuoText_Flush(gfxp, texts);
+    texts.clear();
+
+    DualScreenHUD_DrawRect(gfxp, (s32)kLeft - 2, (s32)kHintTop - 2, (s32)kRight + 2, (s32)bottom + 2, 0, 0, 0, 170);
+
+    const Rando::Location* location = Rando::StaticData::GetLocation(sHintCheck);
+    const DuoHint* hint = DuoHints_Find(sHintCheck);
+    const auto& ctx = Rando::Context::GetInstance();
+    Rando::ItemLocation* loc = ctx->GetItemLocation(sHintCheck);
+
+    const float x0 = kLeft + 4.0f;
+    const float width = kRight - 4.0f - x0;
+    const float bodyScale = 0.6f;
+    const float headScale = 0.65f;
+    const float lineH = DuoText_LineHeight(bodyScale) + 1.0f;
+    const float scroll = std::round(sHintScroll);
+    float y = kHintTop + 2.0f - scroll;
+
+    // Check name, area and state.
+    for (const std::string& line : WrapText(location->GetShortName(), 0.7f, width)) {
+        texts.push_back({ x0, y, 0.7f, line, 255, 245, 200, kRight });
+        y += DuoText_LineHeight(0.7f) + 1.0f;
+    }
+    std::string state = "Not in logic yet";
+    u8 sr = 170, sg = 170, sb = 170;
+    if (IsCollected(loc)) {
+        state = "Collected";
+        sr = 120, sg = 230, sb = 120;
+    } else if (loc->GetIsSkipped()) {
+        state = "Skipped";
+    } else if (sInLogic.count(sHintCheck)) {
+        state = "In logic";
+        sr = 255, sg = 220, sb = 0;
+    }
+    texts.push_back({ x0, y, 0.5f, AreaName(location->GetArea()) + "  -  " + state, sr, sg, sb, kRight });
+    y += DuoText_LineHeight(0.5f) + 5.0f;
+
+    sRevealButton = { 0, 0, 0, 0 };
+    if (hint != nullptr) {
+        const char* tiers[3] = { hint->nudge, hint->approach, hint->solution };
+        static const u8 kTierColor[3][3] = { { 140, 200, 255 }, { 255, 210, 120 }, { 255, 140, 140 } };
+        int& revealed = sRevealed[sHintCheck];
+        for (int t = 0; t < revealed && t < 3; t++) {
+            texts.push_back({ x0, y, headScale, kTierNames[t], kTierColor[t][0], kTierColor[t][1], kTierColor[t][2],
+                              kRight });
+            y += DuoText_LineHeight(headScale) + 1.0f;
+            for (const std::string& line : WrapText(tiers[t], bodyScale, width)) {
+                texts.push_back({ x0, y, bodyScale, line, 235, 235, 235, kRight });
+                y += lineH;
+            }
+            y += 5.0f;
+        }
+        if (revealed < 3) {
+            // "Show <tier>" button.
+            std::string label = std::string("Show ") + kTierNames[revealed];
+            if (revealed == 2) {
+                label += " (spells it out)";
+            }
+            const float bh = 18.0f;
+            const float bw = std::min(width, DuoText_Width(label, headScale) + 20.0f);
+            const float bx = 160.0f - bw / 2.0f;
+            if (y >= kHintTop && y + bh <= bottom) {
+                DualScreenHUD_DrawRect(gfxp, (s32)bx, (s32)y, (s32)(bx + bw), (s32)(y + bh), 60, 80, 150, 230);
+            }
+            texts.push_back({ bx + 10.0f, y + (bh - DuoText_LineHeight(headScale)) / 2.0f, headScale, label, 255,
+                              255, 255, bx + bw });
+            sRevealButton = { bx, std::max(y, kHintTop), bx + bw, std::min(y + bh, bottom) };
+            y += bh + 6.0f;
+        }
+    } else {
+        for (const std::string& line :
+             WrapText("No written hint for this check yet.", bodyScale, width)) {
+            texts.push_back({ x0, y, bodyScale, line, 200, 200, 200, kRight });
+            y += lineH;
+        }
+        y += 4.0f;
+    }
+
+    // A general tip for this kind of check, once the first tier is out (or when there's no written hint).
+    const char* tip = DuoHints_GeneralTip(location->GetRCType());
+    if (tip != nullptr && (hint == nullptr || sRevealed[sHintCheck] > 0)) {
+        texts.push_back({ x0, y, headScale, "General tip", 170, 170, 255, kRight });
+        y += DuoText_LineHeight(headScale) + 1.0f;
+        for (const std::string& line : WrapText(tip, bodyScale, width)) {
+            texts.push_back({ x0, y, bodyScale, line, 210, 210, 230, kRight });
+            y += lineH;
+        }
+    }
+
+    const float contentH = y + scroll - kHintTop + 4.0f;
+    sHintScroll = std::clamp(sHintScroll, 0.0f, std::max(0.0f, contentH - (bottom - kHintTop)));
+    DuoText_Flush(gfxp, texts, kHintTop, bottom);
+}
+
 void HandleTap(float x, float y) {
+    if (sHintOpen) {
+        if (y >= kBarTop - 2.0f && y <= kBarBottom + 2.0f && x >= kPrevX0 - 4.0f && x <= kPrevX1 + 4.0f) {
+            sHintOpen = false;
+        } else if (sRevealButton.x1 > sRevealButton.x0 && x >= sRevealButton.x0 && x <= sRevealButton.x1 &&
+                   y >= sRevealButton.y0 && y <= sRevealButton.y1) {
+            int& revealed = sRevealed[sHintCheck];
+            revealed = std::min(revealed + 1, 3);
+        }
+        return;
+    }
     if (y >= kBarTop - 2.0f && y <= kBarBottom + 2.0f) {
         if (x >= kGridX0 && x <= kGridX1) {
             sGridOpen = !sGridOpen;
@@ -669,6 +853,14 @@ void HandleTap(float x, float y) {
             StepArea(1);
         }
         return;
+    }
+    if (!sGridOpen && HintsEnabled() && y >= kListTop && y < ListBottom()) {
+        for (const RowHit& row : sRowHits) {
+            if (y >= row.y0 && y < row.y1) {
+                OpenHint(row.rc);
+                return;
+            }
+        }
     }
     if (sGridOpen && y >= 26.0f && y < ListBottom()) {
         float localY = y - 26.0f + sGridScroll;
@@ -691,6 +883,8 @@ void RegisterDuoChecklist() {
         sCurrentArea = RCAREA_INVALID;
         sViewArea = RCAREA_INVALID;
         sGridOpen = false;
+        sHintOpen = false;
+        sRevealed.clear();
     });
     COND_HOOK(OnTransitionEnd, true, [](int16_t) { sLogicDirty = true; });
     COND_HOOK(OnItemReceive, true, [](GetItemEntry) { sLogicDirty = true; });
@@ -710,7 +904,9 @@ void DuoChecklistPage_Draw(Gfx** gfxp) {
         return;
     }
     UpdateState();
-    if (sGridOpen) {
+    if (sHintOpen && sHintCheck != RC_UNKNOWN_CHECK && HintsEnabled()) {
+        DrawHint(gfxp);
+    } else if (sGridOpen) {
         DrawGrid(gfxp);
     } else {
         DrawList(gfxp);
@@ -735,7 +931,9 @@ void DuoChecklistPage_Touch(int action, float x, float y) {
             }
             if (sDragging) {
                 float dy = y - sLastY;
-                if (sGridOpen) {
+                if (sHintOpen) {
+                    sHintScroll -= dy;
+                } else if (sGridOpen) {
                     sGridScroll -= dy;
                 } else {
                     sListScroll -= dy;

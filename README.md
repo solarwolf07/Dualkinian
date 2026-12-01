@@ -98,3 +98,10 @@ More detailed documentation can be found in the 'docs' directory, including the 
     <img alt="Powered by libultraship" src="./docs/poweredbylus.lightmode.png">
   </picture>
 </a>
+
+## Dualkinian (Retroid Pocket Duo build): hint credits
+The bottom-screen hint system's text (`soh/soh/Enhancements/DualScreenHUD/DuoHints.cpp`) is written for this
+project in its own words. Age, time-of-day and item requirements were checked against Ship of Harkinian's own
+randomizer logic (`soh/soh/Enhancements/randomizer/location_access`). General Ocarina of Time knowledge from
+the community, including the OoT Randomizer Wiki and Zelda Wiki, informed it as research only; no text was
+copied from them or from any guide site. Thanks to everyone who documented the game.

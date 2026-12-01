@@ -159,6 +159,21 @@ like the real pause screen.
 ### Phase 5: Hint system
 See section 6.
 
+**STATUS (duo-0.7.0-experimental): first draft, EXPERIMENTAL.** The user asked for it to be built without
+input ("go wild") and will critique it afterwards. What was built:
+- Tap a check row in the Checklist to open its hint page (`DrawHint` in `DuoChecklistPage.cpp`): name, area,
+  logic state, then the three tiers (Nudge / Approach / Solution) revealed one at a time with a button. A
+  "General tip" by check type (`DuoHints_GeneralTip`) shows after the first tier, or alone for checks with no
+  written hint. Rows with a written hint show a blue "?".
+- Hint text: `DuoHints.cpp`, one entry per `RandomizerCheck`, vanilla layouts only. Overworld is broadly
+  covered; dungeons only partly (Deku Tree, Dodongo's Cavern, Bottom of the Well, Forest Temple, Ice Cavern).
+  Age/time/item requirements checked against `randomizer/location_access/overworld/*.cpp`.
+- Option: Settings > Dual Screen > Hints (Experimental) > Enable Hints (`DuoHintsEnabled`, default on).
+- Revealed tiers are kept in memory until a save is loaded (not saved).
+- Releases flagged experimental: `duo-release/EXPERIMENTAL` makes the workflow publish a GitHub pre-release.
+- Open: in-game testing of every hint; Hyrule Field grotto positions are vague; remaining dungeons; whether
+  hints should react to tricks/settings; persisting revealed tiers; an in-app Credits screen.
+
 ### Phase 6: Polish and maintenance
 - Performance on the Duo.
 - Settings-menu toggles for tracker options.

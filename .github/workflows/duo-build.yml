@@ -97,7 +97,8 @@ jobs:
       - name: Publish versioned release
         # One release per version in duo-release/VERSION, with duo-release/NOTES.md as its patch notes.
         # Bump VERSION (and rewrite NOTES.md) for each new test build; pushes that keep the same VERSION
-        # only refresh latest-duo below.
+        # only refresh latest-duo below. If duo-release/EXPERIMENTAL exists, the release is published as a
+        # GitHub pre-release titled as an experimental work-in-progress build.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -107,8 +108,14 @@ jobs:
             echo "Release $VERSION already exists; not creating it again."
           else
             cp SoH-Duo.apk "SoH-Duo-$VERSION.apk"
-            gh release create "$VERSION" "SoH-Duo-$VERSION.apk" --target "$GITHUB_SHA" \
-              --title "Dualkinian $VERSION (Duo test build)" --notes-file duo-release/NOTES.md
+            if [ -f duo-release/EXPERIMENTAL ]; then
+              gh release create "$VERSION" "SoH-Duo-$VERSION.apk" --target "$GITHUB_SHA" --prerelease \
+                --title "Dualkinian $VERSION (EXPERIMENTAL - work-in-progress development test build)" \
+                --notes-file duo-release/NOTES.md
+            else
+              gh release create "$VERSION" "SoH-Duo-$VERSION.apk" --target "$GITHUB_SHA" \
+                --title "Dualkinian $VERSION (Duo test build)" --notes-file duo-release/NOTES.md
+            fi
           fi
       - name: Publish latest-duo pre-release
         env:

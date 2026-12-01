@@ -737,6 +737,13 @@ void SohMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Hides checks that are collected, skipped or not yet reachable."));
+    AddWidget(path, "Hints (Experimental)", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Enable Hints", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DuoHintsEnabled"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Tap a check in the checklist to open its hint page: a nudge, then where to look, then the full "
+            "solution, one at a time. Hints say how to reach a check, never what is in it. A blue ? marks "
+            "checks with a written hint. Work in progress: not every check has one yet."));
 #endif
 
     // Input Viewer
