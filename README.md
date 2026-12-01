@@ -1,11 +1,25 @@
 ## Dualkinian - a Ship of Harkinian port for dual-screen Android handhelds!
 
-This project is written nearly entirely by Claude.
+This project is written nearly entirely by Claude Code and tested on Retroid Pocket Duo
 
-Currently barebones, has hud and a prototype randomizer checklist on the bottom screen. 
-Testing on Retroid Pocket Duo.
+Dualkinian is a vibe-coded modification to Ship of Harkinian, a human-done decompilation and reimplementation of The Legend of Zelda: Ocarina of Time. 
+It was created with SoH's randomizer mod in mind, with 4 different bottom screen menus to cycle through!
 
-Simply install (or build yourself) the apk, provide your own legally dumped OoT rom, and begin a randomizer file to see it in action.
+## Features:
+Functional and interactive lower screen functionality! (Lower screen functionality currently limited to touch input) 
+  - Map Screen:
+    The map screen shows a minimap with a title for the area and optional touchscreen c-buttons
+  - Quest Status Screen:
+    Shows the vanilla quest status pause screen on the lower screen
+  - Run Status Screen:
+    Shows stats from the current save, such as play time, deaths, and total checks
+  - Randomizer screen:
+    Shows an interactive checklist telling you which checks are in-logic (hint system coming... eventually?)
+
+## Additional Features:
+- SoH config on the bottom screen with touch support and finicky controller support
+- Dedicated SoH config tab (Settings > Dual Screen)
+
 
 
 Claude's credits:
