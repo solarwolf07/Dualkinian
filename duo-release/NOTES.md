@@ -1,42 +1,35 @@
-> [!WARNING]
-> **EXPERIMENTAL: work-in-progress development test build.** This is a first draft of the hint system,
-> released for testing and feedback. Hints may be wrong, incomplete or badly placed on screen. Expect bugs.
-> Keep a backup of your saves. For normal play, stay on **duo-0.6.1**.
-
 Test build of Ship of Harkinian 9.3.1 (Android, based on linkzenic's port) for the Retroid Pocket Duo,
 called **Dualkinian**. Not an official Ship of Harkinian release.
 
-**Changes since duo-0.6.1**
+**Changes since duo-0.7.0-experimental**
 
-### New (experimental): tiered hint system
-- **Tap any check in the Checklist** to open its hint page. It shows the check's name, its area and
-  whether it is collected, in logic or not yet in logic.
-- Hints come in three steps, each behind its own button, so you only see as much as you want:
-  1. **Nudge**: what kind of obstacle it is (age, time of day, a song, an item), without saying how.
-  2. **Approach**: where to look or which item to use.
-  3. **Solution**: step by step.
-- Hints explain **how to reach** a check, **never what item is in it**.
-- **216 checks have a written hint** in this build: grottos, hard-to-spot Gold Skulltulas, heart pieces,
-  minigames, songs, trade quest steps, the Temple of Time, and a first batch of dungeon checks (mostly Deku
-  Tree, Dodongo's Cavern, Bottom of the Well, Forest Temple and Ice Cavern, plus a few key chests in the
-  later temples). These rows have a small **blue ?** at the right end.
-- Checks without a written hint still open a page, with a **general tip** for that kind of check (cows,
-  scrubs, Gold Skulltulas, shops, pots, crates, beehives, ...).
-- Drag the hint page to scroll. The back arrow (top left) returns to the list. Revealed steps stay
-  revealed until you load a save.
-- New option: **Settings → Dual Screen → Hints (Experimental) → Enable Hints** (on by default). Turning it
-  off hides the ? marks and stops taps from opening hints.
-- All hint text is original and written for this project. Requirements were checked against SoH's own
-  randomizer logic. Wikis were used for research only (credits in the README).
+The hint system is no longer experimental, and this is a normal release again.
 
-### Known limits of this experimental build
-- **Hints have not been tested in game yet.** Some directions may be off. Hyrule Field grotto hints in
-  particular describe the area only loosely; use the Stone of Agony to find hidden grottos.
-- Written hints cover the normal (non-Master-Quest) layouts only; Master Quest dungeons get general tips.
-- Most checks in the later dungeons don't have a written hint yet (Fire, Water, Shadow, Spirit, Jabu-Jabu,
-  Gerudo Training Ground and Ganon's Castle only have a few).
-- Hints don't adapt to your randomizer settings or tricks; they describe the normal way to get a check.
-- Revealed steps are not saved between sessions.
-- Everything from 0.6.1's known limits still applies.
+### Hints: simpler and clearer
+- **The Nudge step is gone.** Tapping a check now shows its **hint** right away: where to look and what
+  you need. Tap **Show solution** to see the full step-by-step answer.
+- **Rewritten in full sentences.** There are no more one-word fragments like "Hookshot." or "Child only.";
+  each hint now says plainly who can get the check (child or adult), when (day or night) and what you need.
+- The **general tip** for the kind of check (cows, scrubs, Gold Skulltulas, ...) now sits under the hint.
+- The "EXPERIMENTAL" tag on the hint page and in Settings is gone. The option is now **Settings → Dual
+  Screen → Hints → Enable Hints**.
+
+### Cleaner bottom-screen backgrounds
+- **Map page:** the red stone box that sat off to the right in the vanilla pause screen is now **centred**,
+  rebuilt to fill the space, and the **minimap is fitted into its window**. The window is slightly darkened
+  so the map stands out against the stone.
+- **Checklist and Run Stats** now use the same clean frame as the Map page (stone border, plain title bar
+  and an empty black middle). The Checklist is **blue** and Run Stats is **green**. The colours come from
+  the Cosmetics Editor's Select Item and Equipment pause colours, so changing those there changes these too.
+- The Checklist's counts, list and hint page, and the Run Stats list, now sit inside the frame's black
+  window instead of overlapping its stone edges.
+- Quest Status is unchanged.
+
+### Known limits
+- With the Full button layout on the Map page, the minimap is a bit smaller than in 0.7.0, because the
+  stone box's border takes some of the space. Compact or no buttons give it more room.
+- Hints have still only been lightly tested in game. Hyrule Field grotto hints describe the area loosely;
+  use the Stone of Agony. Most later dungeons only have a few written hints. Master Quest gets general tips.
+- Revealed solutions are not saved between sessions.
 
 Install over the previous build; saves and settings are kept (data folder `/SOH-Duo`).

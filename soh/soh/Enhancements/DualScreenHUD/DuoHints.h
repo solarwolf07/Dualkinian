@@ -1,10 +1,9 @@
 #pragma once
 
-// Duo build: the tiered hint system's text (EXPERIMENTAL, work in progress). C++ only.
+// Duo build: the hint system's text. C++ only.
 //
-// Every hint explains how to reach a check, never what item is in it. Tiers:
-//   nudge    - what kind of obstacle it is (age, time of day, a song, an item) without saying how
-//   approach - where to look or which item to use
+// Every hint explains how to reach a check, never what item is in it. Two tiers:
+//   approach - who (child/adult), when (day/night), where to look and which item or song is needed
 //   solution - step by step
 // All text is written for this project in our own words. Wikis (OoT Randomizer Wiki, Zelda Wiki) are research
 // only; nothing is copied from them or from commercial guide sites. See CLAUDE.md.
@@ -12,7 +11,6 @@
 #include "soh/Enhancements/randomizer/randomizerTypes.h"
 
 struct DuoHint {
-    const char* nudge;
     const char* approach;
     const char* solution;
 };

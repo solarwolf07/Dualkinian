@@ -79,6 +79,15 @@ void DualScreenHUD_DrawRect(Gfx** gfxp, int32_t x0, int32_t y0, int32_t x1, int3
 // drawn with plain stone instead; this covers short names like "MAP" only.
 enum DuoPausePanel { DUO_PANEL_SELECT_ITEM, DUO_PANEL_EQUIPMENT, DUO_PANEL_MAP, DUO_PANEL_QUEST, DUO_PANEL_COUNT };
 void DualScreenHUD_DrawPausePanel(Gfx** gfxp, int32_t panel, uint8_t plainTitle);
+// The Map page's frame (outer stone border and plain title bar) with its whole middle black: the off-centre slab
+// is blacked out. Tinted with page `colorPanel`'s colours, so it can stand in for any page (Select Item blue,
+// Equipment green, ...).
+void DualScreenHUD_DrawFramePanel(Gfx** gfxp, int32_t colorPanel);
+// The Map page's stone slab (bevelled edges and a recessed window), rebuilt at any size in [x0,x1)x[y0,y1):
+// edges and borders keep their size, the middle stretches. Tinted with page `colorPanel`'s colours. If `recess`
+// isn't NULL, writes the recessed window's inside to it as x0, y0, x1, y1.
+void DualScreenHUD_DrawStoneBox(Gfx** gfxp, int32_t colorPanel, float x0, float y0, float x1, float y1,
+                                float* recess);
 // Quest Status page contents (medallions, stones, songs, ...), drawn over the quest panel. DuoQuestPage.c.
 void DuoQuestPage_Draw(Gfx** gfxp);
 // Draws the loaded-by-path texture `tex` (format/size given) stretched into [x0,x1)x[y0,y1), tinted by

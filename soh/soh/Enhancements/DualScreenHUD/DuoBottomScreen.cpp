@@ -49,15 +49,18 @@ constexpr float kRightSideX0 = 320.0f - 3.0f - kSideW;
 constexpr float kSideHitPad = 10.0f;
 
 // Map page. The area name is centred in the Map panel's top stone bar (y 0..30, where the panel's own "MAP"
-// lettering was). The minimap is zoomed to fit, and centred in, the box below: the panel's black window
-// (about x 15..304, y 30..224) minus the side page buttons and the touch item buttons.
+// lettering was). Below it, in the panel's black window (about x 15..304, y 31..224), a stone box (the Map page's
+// own slab, rebuilt centred: DualScreenHUD_DrawStoneBox) fills the space between the side page buttons and above
+// the touch item buttons. The minimap is zoomed to fit, and centred in, the box's recessed window.
 constexpr float kTitleBarH = 30.0f;
 constexpr float kMapBoxX0 = 36.0f, kMapBoxX1 = 284.0f;
-constexpr float kMapBoxY0 = 34.0f;
+constexpr float kMapBoxY0 = 33.0f;
 constexpr float kMapBoxY1Full = 178.0f;    // above the Full layout's buttons (top of the C-down circle: 181)
 constexpr float kMapBoxY1Compact = 208.0f; // above the Compact layout's row (circle tops: 211)
 constexpr float kMapBoxY1None = 220.0f;
 constexpr float kMapMaxZoom = 2.0f;
+constexpr float kMapRecessPad = 2.0f;    // space between the recess's edges and the map
+constexpr uint8_t kMapRecessShade = 140; // alpha of the black over the recess, so the map stands out from the stone
 
 // Touch item buttons (C-buttons, Ocarina, Boots), shown on the Map and Checklist pages in one of two layouts
 // chosen per page in Settings > Dual Screen. DuoChecklistPage.cpp ends its list above them (ListBottom()).
@@ -290,11 +293,11 @@ void DrawItemButtons(Gfx** gfxp, const ButtonLayout* layout) {
     DuoText_Flush(gfxp, texts);
 }
 
-// Draws the minimap zoomed and centred in the map box. SoH's own minimap position options are pointed at the
-// spot for this one call (restored right after); gDuoMinimapZoom scales the map, entrance icons and chest marks
+// Draws the minimap zoomed and centred in `box` (x0, y0, x1, y1). SoH's own minimap position options are pointed at
+// the spot for this one call (restored right after); gDuoMinimapZoom scales the map, entrance icons and chest marks
 // (DUO_MINIMAP_TEXRECT in z_map_exp.c / z_map_mark.c) about the screen centre, and a zoomed projection matrix
 // scales the compass arrows (3D models drawn in the interface's centre-origin ortho view) the same way.
-void DrawCenteredMinimap(PlayState* play, Gfx** gfxp) {
+void DrawCenteredMinimap(PlayState* play, Gfx** gfxp, const float box[4]) {
     const int posType = CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), ORIGINAL_LOCATION);
     if (posType == HIDDEN || !DualScreenHUD_MinimapOnBottom()) {
         return;
@@ -352,17 +355,13 @@ void DrawCenteredMinimap(PlayState* play, Gfx** gfxp) {
 
     // Zoom to fit the box, then find where the unzoomed map must sit so that zooming about the screen centre
     // (160,120) puts its centre at the box centre: zoomed = 160 + zoom * (unzoomed - 160).
-    float boxY1 = kMapBoxY1None;
-    if (const ButtonLayout* layout = PageLayout(PAGE_MAP)) {
-        boxY1 = (layout == &kFullLayout) ? kMapBoxY1Full : kMapBoxY1Compact;
-    }
     float zoom = 1.0f;
     if (width > 0 && height > 0) {
-        zoom = std::min({ (kMapBoxX1 - kMapBoxX0) / width, (boxY1 - kMapBoxY0) / height, kMapMaxZoom });
+        zoom = std::min({ (box[2] - box[0]) / width, (box[3] - box[1]) / height, kMapMaxZoom });
         zoom = std::max(zoom, 1.0f);
     }
-    const float boxCenterX = (kMapBoxX0 + kMapBoxX1) / 2.0f;
-    const float boxCenterY = (kMapBoxY0 + boxY1) / 2.0f;
+    const float boxCenterX = (box[0] + box[2]) / 2.0f;
+    const float boxCenterY = (box[1] + box[3]) / 2.0f;
     const int mapX = (int)std::lround(160.0f + (boxCenterX - 160.0f) / zoom - width / 2.0f);
     const int mapY = (int)std::lround(120.0f + (boxCenterY - 120.0f) / zoom - height / 2.0f);
 
@@ -410,7 +409,17 @@ void DrawMapPage(PlayState* play, Gfx** gfxp) {
     DuoText_Flush(gfxp, texts);
     texts.clear();
 
-    DrawCenteredMinimap(play, gfxp); // Minimap_Draw writes to OVERLAY_DISP, which is *gfxp
+    float boxY1 = kMapBoxY1None;
+    if (const ButtonLayout* layout = PageLayout(PAGE_MAP)) {
+        boxY1 = (layout == &kFullLayout) ? kMapBoxY1Full : kMapBoxY1Compact;
+    }
+    float recess[4];
+    DualScreenHUD_DrawStoneBox(gfxp, DUO_PANEL_MAP, kMapBoxX0, kMapBoxY0, kMapBoxX1, boxY1, recess);
+    DualScreenHUD_DrawRect(gfxp, (s32)std::lround(recess[0]), (s32)std::lround(recess[1]),
+                           (s32)std::lround(recess[2]), (s32)std::lround(recess[3]), 0, 0, 0, kMapRecessShade);
+    const float mapBox[4] = { recess[0] + kMapRecessPad, recess[1] + kMapRecessPad, recess[2] - kMapRecessPad,
+                              recess[3] - kMapRecessPad };
+    DrawCenteredMinimap(play, gfxp, mapBox); // Minimap_Draw writes to OVERLAY_DISP, which is *gfxp
 
     DrawItemButtons(gfxp, PageLayout(PAGE_MAP));
 }
@@ -464,8 +473,8 @@ void DrawStatsPage(Gfx** gfxp) {
     DuoText_Flush(gfxp, texts);
     texts.clear();
 
-    const float top = 28.0f;
-    const float bottom = 236.0f;
+    const float top = 36.0f;    // inside the frame's black window (y 31..224)
+    const float bottom = 220.0f;
     const float scale = 0.7f;
     const float rowH = std::max(DuoText_LineHeight(scale), 8.0f) + 2.0f;
     DualScreenHUD_DrawRect(gfxp, 36, (s32)top - 2, 284, (s32)bottom + 2, 0, 0, 0, 150);
@@ -653,16 +662,18 @@ extern "C" void DuoBottomScreen_Draw(PlayState* play, Gfx** gfxp) {
     }
     HandleTouch(play);
 
-    // Backdrop: the matching pause-screen page (dark base first, as the panel art is translucent). The Map page
-    // covers the panel's "MAP" lettering with plain stone and puts the area name there instead. On the other
-    // pages with their own title bar, a dark band over the top row hides the name plate (e.g. "SELECT ITEM").
+    // Backdrop (dark base first, as the panel art is translucent). The Map, Checklist and Stats pages share the
+    // Map page's frame with its middle blacked out and a plain title bar, in the Map (red), Select Item (blue) and
+    // Equipment (green) colours from the Cosmetics Editor; the Map page then adds its centred stone box. Quest
+    // Status keeps its own pause page, whose layout its contents are placed on.
     static const int32_t kPagePanel[PAGE_COUNT] = { DUO_PANEL_MAP, DUO_PANEL_SELECT_ITEM, DUO_PANEL_QUEST,
                                                     DUO_PANEL_EQUIPMENT };
     const int page = CurrentPage();
     DualScreenHUD_DrawRect(gfxp, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 0, 255);
-    DualScreenHUD_DrawPausePanel(gfxp, kPagePanel[page], page == PAGE_MAP);
-    if (page != PAGE_QUEST && page != PAGE_MAP) {
-        DualScreenHUD_DrawRect(gfxp, 0, 0, SCREEN_WIDTH, 26, 0, 0, 0, 170);
+    if (page == PAGE_QUEST) {
+        DualScreenHUD_DrawPausePanel(gfxp, kPagePanel[page], 0);
+    } else {
+        DualScreenHUD_DrawFramePanel(gfxp, kPagePanel[page]);
     }
 
     switch (page) {
